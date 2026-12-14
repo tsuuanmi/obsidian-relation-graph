@@ -17,13 +17,14 @@ export default class RelationGraphPlugin extends Plugin {
 		this.registerView(GRAPH_VIEW, (leaf) => new RelationGraphView(leaf, this));
 
 		this.app.workspace.onLayoutReady(() => {
-			const start = () => this.index.rebuild();
+			const start = () => void this.index.rebuild();
 			// Wait for the metadata cache on a cold start.
 			if (this.app.metadataCache.resolvedLinks && Object.keys(this.app.metadataCache.resolvedLinks).length) start();
 			else this.registerEvent(this.app.metadataCache.on('resolved', () => { if (!this.index.ready) start(); }));
 			this.registerEvent(this.app.metadataCache.on('changed', (file) => this.index.onChanged(file)));
-			this.registerEvent(this.app.vault.on('delete', (f) => this.index.onDeleted(f.path)));
-			this.registerEvent(this.app.vault.on('rename', (f, old) => { if (f instanceof TFile) this.index.onRenamed(f, old); }));
+			this.registerEvent(this.app.vault.on('create', () => this.index.onFilesChanged()));
+			this.registerEvent(this.app.vault.on('delete', (f) => this.index.onFilesChanged(f.path)));
+			this.registerEvent(this.app.vault.on('rename', (_f, old) => this.index.onFilesChanged(old)));
 		});
 
 		this.addRibbonIcon('waypoints', 'Relation graph', () => void this.openGraph());
@@ -40,13 +41,11 @@ export default class RelationGraphPlugin extends Plugin {
 				return true;
 			},
 		});
+		this.addCommand({ id: 'open-relations-file', name: 'Open Relations file', callback: () => void this.index.open() });
 		this.addCommand({
 			id: 'check-vault',
-			name: 'Check vault (preview, nothing is written)',
-			callback: () => new CheckModal(this.app, this.index.graph, (p) => this.index.canWrite(p), async () => {
-				const r = await this.index.syncAll();
-				new Notice(`Relation Graph: updated ${r.changed} notes${r.conflicts.length ? `, ${r.conflicts.length} conflicts left as they are` : ''}.`);
-			}).open(),
+			name: 'Check relations',
+			callback: () => new CheckModal(this.app, this.index, (line) => void this.index.open(line)).open(),
 		});
 
 		this.addSettingTab(new RelationGraphSettingTab(this.app, this));
@@ -55,8 +54,9 @@ export default class RelationGraphPlugin extends Plugin {
 	openAddRelation(file: TFile) {
 		new KeyModal(this.app, this.index.ontology, (key) => {
 			new NoteModal(this.app, file.path, this.index.ontology.labelOf(key), (target) => {
-				void this.index.addRelation(file, key, target).then(() =>
-					new Notice(`Added: ${target.basename} is ${file.basename}'s ${this.index.ontology.labelOf(key).toLowerCase()}`));
+				void this.index.addRelation(file, key, target).then((added) => new Notice(added
+					? `Added: ${target.basename} is ${file.basename}'s ${this.index.ontology.labelOf(key).toLowerCase()}`
+					: `Already there: ${target.basename} — ${file.basename}`));
 			}).open();
 		}).open();
 	}
@@ -87,8 +87,14 @@ export default class RelationGraphPlugin extends Plugin {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
 		if ((saved.version ?? 1) < DEFAULT_SETTINGS.version) {
 			// v1 shipped Vietnamese labels; take the new defaults.
-			this.settings.pairs = DEFAULT_SETTINGS.pairs;
-			this.settings.rules = DEFAULT_SETTINGS.rules;
+			if ((saved.version ?? 1) < 2) {
+				this.settings.pairs = DEFAULT_SETTINGS.pairs;
+				this.settings.rules = DEFAULT_SETTINGS.rules;
+			}
+			// v3 keeps relations in one file; drop the old frontmatter-sync options.
+			const old = this.settings as unknown as Record<string, unknown>;
+			delete old.autoSync;
+			delete old.noWriteFolders;
 			this.settings.version = DEFAULT_SETTINGS.version;
 			await this.saveData(this.settings);
 		}

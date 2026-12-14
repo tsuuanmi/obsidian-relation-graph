@@ -1,7 +1,7 @@
 import { Lookup, Ontology } from './ontology';
 import { Edge, Gender, InferenceRule, RawEdge, ViewEdge, isUnresolved } from './types';
 
-/** All typed edges of the vault, built from what each note declares. */
+/** All typed edges of the vault, built from the Relations file. Raw edges are grouped by source note. */
 export class RelationGraph {
 	readonly edges = new Map<string, Edge>();
 	readonly adj = new Map<string, ViewEdge[]>();
@@ -20,10 +20,10 @@ export class RelationGraph {
 				const id = ontology.edgeId(c);
 				let e = this.edges.get(id);
 				if (!e) {
-					e = { id, pair: c.pair, from: c.from, to: c.to, declaredBy: new Set() };
+					e = { id, pair: c.pair, from: c.from, to: c.to, declared: [] };
 					this.edges.set(id, e);
 				}
-				e.declaredBy.add(r.source);
+				e.declared.push({ line: r.line ?? -1, target: r.target });
 			}
 		}
 		for (const e of this.edges.values()) {
@@ -76,19 +76,9 @@ export class RelationGraph {
 		return [...out.values()];
 	}
 
-	/** Edges whose inverse should be written but is missing on one side. */
-	missing(): { edge: Edge; path: string; key: string; target: string }[] {
-		const res: { edge: Edge; path: string; key: string; target: string }[] = [];
-		for (const e of this.edges.values()) {
-			if (!e.pair.writeInverse) continue;
-			if (!e.declaredBy.has(e.from) && !isUnresolved(e.from)) {
-				res.push({ edge: e, path: e.from, key: e.pair.key, target: e.to });
-			}
-			if (!e.declaredBy.has(e.to) && !isUnresolved(e.to)) {
-				res.push({ edge: e, path: e.to, key: e.pair.inverse, target: e.from });
-			}
-		}
-		return res.filter((m) => !isUnresolved(m.target));
+	/** Edges written more than once (also when once from each side). */
+	duplicates(): Edge[] {
+		return [...this.edges.values()].filter((e) => e.declared.length > 1);
 	}
 
 	/** Single-valued keys that hold more than one link. */

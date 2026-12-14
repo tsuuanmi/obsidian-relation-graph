@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PAIRS, DEFAULT_RULES } from '../src/core/defaults';
-import { applyToFrontmatter, diffInverse, linkpathOf } from '../src/core/diff';
-import { makeLookup, RelationGraph } from '../src/core/graph';
+import { RelationGraph } from '../src/core/graph';
 import { Ontology } from '../src/core/ontology';
+import { formatRelation, insertRelation, parseRelations, removeRelation } from '../src/core/relfile';
 import { Gender, RawEdge } from '../src/core/types';
 
 const ont = new Ontology(DEFAULT_PAIRS);
@@ -20,7 +20,8 @@ describe('ontology', () => {
 		expect(g.edges.size).toBe(1);
 		const edge = [...g.edges.values()][0]!;
 		expect(edge.from).toBe('Tan.md');
-		expect(edge.declaredBy.size).toBe(2);
+		expect(edge.declared.length).toBe(2);
+		expect(g.duplicates()).toHaveLength(1);
 	});
 
 	it('shows each side with its own label', () => {
@@ -38,7 +39,6 @@ describe('ontology', () => {
 	it('trusts the other side when gender is missing', () => {
 		const g = graph([e('Tan.md', 'father', 'Dad.md'), e('Dad.md', 'children', 'Tan.md')]);
 		expect(g.edges.size).toBe(1);
-		expect(g.missing()).toEqual([]);
 	});
 
 	it('falls back to parents without gender', () => {
@@ -52,12 +52,7 @@ describe('ontology', () => {
 	});
 });
 
-describe('missing inverses and conflicts', () => {
-	it('lists the side that must be written', () => {
-		const g = graph([e('Tan.md', 'employer', 'GeneStory.md'), e('Phone.md', 'ecosystem', 'Apple.md')]);
-		expect(g.missing()).toEqual([expect.objectContaining({ path: 'GeneStory.md', key: 'employees', target: 'Tan.md' })]);
-	});
-
+describe('conflicts', () => {
 	it('flags two fathers', () => {
 		const g = graph([e('Tan.md', 'father', 'A.md'), e('Tan.md', 'father', 'B.md')]);
 		expect(g.conflicts()).toEqual([{ path: 'Tan.md', key: 'father', targets: ['A.md', 'B.md'] }]);
@@ -86,75 +81,59 @@ describe('inference', () => {
 	});
 });
 
-describe('diff', () => {
-	const look = (edges: RawEdge[], genders: Record<string, Gender> = {}) => {
-		const raw = new Map<string, RawEdge[]>();
-		for (const r of edges) raw.set(r.source, [...(raw.get(r.source) ?? []), r]);
-		return makeLookup(raw, new Map(Object.entries(genders)));
-	};
+describe('Relations file', () => {
+	const isKey = (k: string) => ont.isRelationKey(k);
+	const text = [
+		'---',
+		'tags: [Resource]',
+		'---',
+		'# Relations',
+		'Read `- [[Note]] key [[Other]]` as a sentence.',
+		'',
+		'## Family',
+		'',
+		'- [[Tran Nhat Tan]] father [[Dad]]',
+		'- [[Dad]] children [[Tran Minh Quang]], [[Tran Nhat Tan|Tan]]',
+		'',
+		'## Things',
+		'',
+		'- [[Smartphone|iPhone 16 Pro]] ecosystem [[Apple#Products]]',
+		'- [[A]] boss [[B]]',
+		'```',
+		'- [[X]] father [[Y]]',
+		'```',
+	].join('\n');
 
-	it('adds the inverse in the other note', () => {
-		const after = [e('Tan.md', 'employer', 'GeneStory.md')];
-		expect(diffInverse(ont, look(after), 'Tan.md', [], after)).toEqual([
-			{ path: 'GeneStory.md', action: 'add', key: 'employees', target: 'Tan.md', single: false },
+	it('parses one or several targets, aliases and headings', () => {
+		const r = parseRelations(text, isKey);
+		expect(r.relations).toEqual([
+			{ line: 8, source: 'Tran Nhat Tan', key: 'father', targets: ['Dad'] },
+			{ line: 9, source: 'Dad', key: 'children', targets: ['Tran Minh Quang', 'Tran Nhat Tan'] },
+			{ line: 13, source: 'Smartphone', key: 'ecosystem', targets: ['Apple'] },
 		]);
+		expect(r.unknown).toEqual([{ line: 14, key: 'boss', text: '- [[A]] boss [[B]]' }]);
 	});
 
-	it('writes father into the child when a male note adds children', () => {
-		const after = [e('Dad.md', 'children', 'Tan.md')];
-		expect(diffInverse(ont, look(after, { 'Dad.md': 'male' }), 'Dad.md', [], after)).toEqual([
-			{ path: 'Tan.md', action: 'add', key: 'father', target: 'Dad.md', single: true },
-		]);
+	it('appends inside an existing section', () => {
+		const out = insertRelation(text, 'Family', formatRelation('[[Mom]]', 'children', ['[[Tran Nhat Tan]]']));
+		expect(out.split('\n')[10]).toBe('- [[Mom]] children [[Tran Nhat Tan]]');
+		expect(out.split('\n')[11]).toBe('');
 	});
 
-	it('removes the inverse when a link is removed', () => {
-		const before = [e('A.md', 'spouse', 'B.md')];
-		expect(diffInverse(ont, look([]), 'A.md', before, [])).toEqual([
-			{ path: 'B.md', action: 'remove', key: 'spouse', target: 'A.md', single: true },
-		]);
+	it('creates a missing section at the end', () => {
+		const out = insertRelation('# Relations\n', 'Work', '- [[Tan]] employer [[GeneStory]]');
+		expect(out).toBe('# Relations\n\n## Work\n\n- [[Tan]] employer [[GeneStory]]\n');
 	});
 
-	it('does nothing for computed-only pairs and unresolved links', () => {
-		const after = [e('Phone.md', 'ecosystem', 'Apple.md'), e('Tan.md', 'friends', 'unresolved:Ghost')];
-		expect(diffInverse(ont, look(after), 'Phone.md', [], after)).toEqual([]);
-	});
-});
-
-describe('frontmatter edits', () => {
-	const resolve = (lp: string) => `${lp}.md`;
-	const link = (p: string) => `[[${p.replace(/\.md$/, '')}]]`;
-
-	it('parses wikilinks', () => {
-		expect(linkpathOf('[[Dad|Trần Văn Long]]')).toBe('Dad');
-		expect(linkpathOf('[[Note#Head]]')).toBe('Note');
-		expect(linkpathOf('plain')).toBeNull();
+	it('fills an empty section', () => {
+		const out = insertRelation('## Work\n\n## Family\n- [[A]] spouse [[B]]', 'Work', '- [[Tan]] employer [[GeneStory]]');
+		expect(out).toBe('## Work\n\n- [[Tan]] employer [[GeneStory]]\n\n## Family\n- [[A]] spouse [[B]]');
 	});
 
-	it('appends to lists without duplicates', () => {
-		const fm: Record<string, unknown> = { children: ['[[Quang|Trần Minh Quang]]'] };
-		applyToFrontmatter(fm, [{ path: 'Dad.md', action: 'add', key: 'children', target: 'Tan.md', single: false }], resolve, link);
-		applyToFrontmatter(fm, [{ path: 'Dad.md', action: 'add', key: 'children', target: 'Tan.md', single: false }], resolve, link);
-		expect(fm.children).toEqual(['[[Quang|Trần Minh Quang]]', '[[Tan]]']);
-	});
-
-	it('never overwrites a single key', () => {
-		const fm: Record<string, unknown> = { father: '[[Other]]' };
-		const c = applyToFrontmatter(fm, [{ path: 'Tan.md', action: 'add', key: 'father', target: 'Dad.md', single: true }], resolve, link);
-		expect(fm.father).toBe('[[Other]]');
-		expect(c).toHaveLength(1);
-	});
-
-	it('removes and deletes empty keys', () => {
-		const fm: Record<string, unknown> = { spouse: '[[A]]', employees: ['[[A]]', '[[B]]'] };
-		applyToFrontmatter(
-			fm,
-			[
-				{ path: 'B.md', action: 'remove', key: 'spouse', target: 'A.md', single: true },
-				{ path: 'B.md', action: 'remove', key: 'employees', target: 'A.md', single: false },
-			],
-			resolve,
-			link,
-		);
-		expect(fm).toEqual({ employees: ['[[B]]'] });
+	it('removes one target or the whole line', () => {
+		const one = removeRelation(text, 9, (t) => t === 'Tran Nhat Tan');
+		expect(one.split('\n')[9]).toBe('- [[Dad]] children [[Tran Minh Quang]]');
+		const all = removeRelation(text, 8, (t) => t === 'Dad');
+		expect(all.split('\n')[8]).toBe('- [[Dad]] children [[Tran Minh Quang]], [[Tran Nhat Tan|Tan]]');
 	});
 });

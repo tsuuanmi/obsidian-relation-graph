@@ -14,8 +14,8 @@ export interface RelationPair {
 	/** What A is to B, shown next to A. */
 	inverseLabel: string;
 	group: string;
-	/** true: the plugin writes the inverse key into the other note. false: only computed for display. */
-	writeInverse: boolean;
+	/** Unused since relations live in one file; kept so older settings still load. */
+	writeInverse?: boolean;
 	/** `key` holds one link, not a list. */
 	single?: boolean;
 	/** `inverse` holds one link, not a list. */
@@ -34,12 +34,15 @@ export interface InferenceRule {
 	group?: string;
 }
 
-/** A link as written in the frontmatter of `source`. */
+/** One `[[source]] key [[target]]` as written in the Relations file. */
 export interface RawEdge {
+	/** Resolved file path, or `unresolved:<linktext>`. */
 	source: string;
 	key: string;
 	/** Resolved file path, or `unresolved:<linktext>`. */
 	target: string;
+	/** 0-based line in the Relations file. */
+	line?: number;
 }
 
 /** One relation between two notes, however many sides declare it. */
@@ -50,8 +53,8 @@ export interface Edge {
 	from: string;
 	/** The note that holds `pair.inverse`. */
 	to: string;
-	/** Paths of the notes whose frontmatter declares this edge. */
-	declaredBy: Set<string>;
+	/** Every place that declares this edge: the line and the target as written there. */
+	declared: { line: number; target: string }[];
 }
 
 /** An edge seen from one of its ends. */

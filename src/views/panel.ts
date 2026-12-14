@@ -43,6 +43,7 @@ export class RelationPanelView extends ItemView {
 		const actions = head.createDiv({ cls: 'relation-graph-actions' });
 		actions.createEl('button', { text: 'Add relation' }).onclick = () => this.plugin.openAddRelation(file);
 		actions.createEl('button', { text: 'Graph' }).onclick = () => void this.plugin.openGraph(file.path);
+		actions.createEl('button', { text: 'Relations file' }).onclick = () => void this.plugin.index.open();
 
 		const g = this.plugin.index.graph;
 		const hidden = this.plugin.settings.hiddenFolders;
@@ -53,18 +54,18 @@ export class RelationPanelView extends ItemView {
 			el.createEl('p', { text: 'No typed relations yet. Use "Add relation".', cls: 'relation-graph-muted' });
 			return;
 		}
-		const missing = new Set(g.missing().filter((m) => m.path === file.path || m.target === file.path).map((m) => m.edge.id));
-		this.section(el, direct, missing);
+		this.section(el, direct);
 		if (derived.length) {
 			el.createEl('h5', { text: 'Inferred', cls: 'relation-graph-derived-title' });
-			this.section(el, derived, new Set());
+			this.section(el, derived);
 		}
 		for (const c of g.conflicts().filter((c) => c.path === file.path)) {
-			el.createEl('p', { text: `Conflict: ${c.key} has ${c.targets.length} values`, cls: 'relation-graph-warning' });
+			el.createEl('p', { text: `Conflict: ${this.plugin.index.ontology.labelOf(c.key)} has ${c.targets.length} notes`, cls: 'relation-graph-warning' });
 		}
 	}
 
-	private section(el: HTMLElement, list: ViewEdge[], missing: Set<string>) {
+	private section(el: HTMLElement, list: ViewEdge[]) {
+		const index = this.plugin.index;
 		const byLabel = new Map<string, ViewEdge[]>();
 		for (const v of list) byLabel.set(v.label, [...(byLabel.get(v.label) ?? []), v]);
 		for (const [label, items] of byLabel) {
@@ -83,7 +84,14 @@ export class RelationPanelView extends ItemView {
 				};
 				if (v.derived && v.via) li.createSpan({ text: ` via ${basename(v.via)}`, cls: 'relation-graph-muted' });
 				else if (v.backLabel) li.createSpan({ text: ` · this note is the ${v.backLabel.toLowerCase()}`, cls: 'relation-graph-muted' });
-				if (missing.has(v.edgeId)) li.createSpan({ text: ' · inverse missing', cls: 'relation-graph-warning' });
+				const edge = v.derived ? undefined : index.graph.edges.get(v.edgeId);
+				if (!edge) continue;
+				const tools = li.createSpan({ cls: 'relation-graph-item-tools' });
+				const line = edge.declared[0]?.line;
+				const show = tools.createEl('a', { text: 'edit', cls: 'relation-graph-tool', attr: { 'aria-label': 'Show this line in the Relations file' } });
+				show.onclick = (ev) => { ev.preventDefault(); void index.open(line); };
+				const del = tools.createEl('a', { text: '×', cls: 'relation-graph-tool', attr: { 'aria-label': 'Remove this relation' } });
+				del.onclick = (ev) => { ev.preventDefault(); void index.removeEdge(edge); };
 			}
 		}
 	}

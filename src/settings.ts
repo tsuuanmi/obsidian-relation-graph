@@ -6,10 +6,8 @@ import type RelationGraphPlugin from './main';
 export interface RelationGraphSettings {
 	pairs: RelationPair[];
 	rules: InferenceRule[];
-	/** Write inverse keys automatically when a note changes. */
-	autoSync: boolean;
-	/** Folder prefixes the plugin never writes into. */
-	noWriteFolders: string[];
+	/** Vault path of the file that holds every relation. */
+	relationsFile: string;
 	/** Folder prefixes hidden from the graph and panel. */
 	hiddenFolders: string[];
 	showDerived: boolean;
@@ -23,14 +21,13 @@ export interface RelationGraphSettings {
 export const DEFAULT_SETTINGS: RelationGraphSettings = {
 	pairs: DEFAULT_PAIRS,
 	rules: DEFAULT_RULES,
-	autoSync: false,
-	noWriteFolders: ['Archives/', 'Journals/', 'Resources/'],
+	relationsFile: 'Resources/Relations.md',
 	hiddenFolders: [],
 	showDerived: true,
 	graphDepth: 1,
 	collapseAbove: 8,
 	layout: 'concentric',
-	version: 2,
+	version: 3,
 };
 
 export class RelationGraphSettingTab extends PluginSettingTab {
@@ -44,19 +41,11 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 		containerEl.empty();
 
 		new Setting(containerEl)
-			.setName('Write inverses automatically')
-			.setDesc('When a note adds or removes a relation, update the other note too (pairs with writeInverse only). Run "Check vault" before turning this on.')
-			.addToggle((t) => t.setValue(s.autoSync).onChange(async (v) => {
-				s.autoSync = v;
-				await this.plugin.saveSettings();
-			}));
-
-		new Setting(containerEl)
-			.setName('Read-only folders')
-			.setDesc('One path prefix per line. Notes here are read but never changed.')
-			.addTextArea((t) => t.setValue(s.noWriteFolders.join('\n')).onChange(async (v) => {
-				s.noWriteFolders = lines(v);
-				await this.plugin.saveSettings();
+			.setName('Relations file')
+			.setDesc('Every relation is one line in this note: - [[Note]] key [[Other note]]. Created on the first "Add relation".')
+			.addText((t) => t.setValue(s.relationsFile).onChange(async (v) => {
+				s.relationsFile = v.trim() || DEFAULT_SETTINGS.relationsFile;
+				await this.plugin.saveSettings(true);
 			}));
 
 		new Setting(containerEl)
@@ -86,9 +75,9 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 			}));
 
 		jsonSetting(containerEl, 'Relation pairs (JSON)',
-			'key = the target note\'s role for this note. inverse = the key written in the other note. writeInverse=false: computed for display only. gender: gender of the note the key points to (picks father or mother).',
+			'key = the role of the second note for the first one, as written in the Relations file. inverse = the same relation seen from the other note. single = at most one per note. gender = gender of the note the key points to (picks father or mother).',
 			s.pairs, async (v) => {
-				if (!Array.isArray(v) || !v.every(isPair)) throw new Error('Each item needs key, inverse, label, inverseLabel, group, writeInverse');
+				if (!Array.isArray(v) || !v.every(isPair)) throw new Error('Each item needs key, inverse, label, inverseLabel and group');
 				s.pairs = v as RelationPair[];
 				await this.plugin.saveSettings(true);
 			});
@@ -103,7 +92,7 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Restore defaults')
-			.setDesc('Reset relation pairs and inference rules. Notes are not touched.')
+			.setDesc('Reset relation pairs and inference rules. The Relations file is not touched.')
 			.addButton((b) => b.setButtonText('Restore').onClick(async () => {
 				s.pairs = DEFAULT_PAIRS;
 				s.rules = DEFAULT_RULES;
@@ -118,7 +107,7 @@ const lines = (v: string) => v.split('\n').map((x) => x.trim()).filter(Boolean);
 function isPair(p: unknown): boolean {
 	const o = p as Record<string, unknown>;
 	return !!o && typeof o.key === 'string' && typeof o.inverse === 'string' && typeof o.label === 'string'
-		&& typeof o.inverseLabel === 'string' && typeof o.group === 'string' && typeof o.writeInverse === 'boolean';
+		&& typeof o.inverseLabel === 'string' && typeof o.group === 'string';
 }
 
 function jsonSetting(el: HTMLElement, name: string, desc: string, value: unknown, save: (v: unknown) => Promise<void>) {
