@@ -27,7 +27,7 @@ export const DEFAULT_SETTINGS: RelationGraphSettings = {
 	showDerived: true,
 	graphDepth: 1,
 	collapseAbove: 8,
-	layout: 'cose',
+	layout: 'concentric',
 };
 
 export class RelationGraphSettingTab extends PluginSettingTab {

@@ -162,14 +162,20 @@ export class RelationGraphView extends ItemView {
 			return;
 		}
 		(this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
-		const css = getComputedStyle(document.body);
-		const v = (n: string, f: string) => css.getPropertyValue(n).trim() || f;
+		// CSS variables can hold other var() references; let the browser resolve them to rgb().
+		const probe = document.body.createDiv();
+		const v = (n: string, f: string) => {
+			probe.style.color = f;
+			probe.style.color = `var(${n})`;
+			return getComputedStyle(probe).color || f;
+		};
 		const text = v('--text-normal', '#222');
 		const muted = v('--text-muted', '#888');
 		const bg = v('--background-primary', '#fff');
 		const bg2 = v('--background-secondary', '#f4f4f4');
 		const accent = v('--interactive-accent', '#7c3aed');
-		const font = v('--font-interface', 'sans-serif');
+		const font = getComputedStyle(document.body).fontFamily || 'sans-serif';
+		probe.remove();
 		const color = (g: string) => GROUP_COLORS[g] ?? muted;
 
 		const cy = cytoscape({
@@ -189,7 +195,7 @@ export class RelationGraphView extends ItemView {
 				{ selector: 'edge', style: {
 					'curve-style': 'bezier', 'width': 1.5, 'line-color': (e: cytoscape.EdgeSingular) => color(String(e.data('group'))),
 					'target-label': 'data(tlabel)', 'source-label': 'data(slabel)',
-					'target-text-offset': 46, 'source-text-offset': 46, 'font-size': 10, 'font-family': font,
+					'target-text-offset': 60, 'source-text-offset': 60, 'font-size': 10, 'font-family': font,
 					'color': text, 'text-background-color': bg, 'text-background-opacity': 0.9, 'text-background-padding': '2px',
 					'text-rotation': 'autorotate',
 				} },
@@ -213,14 +219,20 @@ export class RelationGraphView extends ItemView {
 			if (kind === 'note' || kind === 'center') void this.app.workspace.openLinkText(node.id(), '', false);
 		});
 		this.cy = cy;
+		// The container may get its size only after this frame; lay out again once it has.
+		window.requestAnimationFrame(() => {
+			if (this.cy !== cy) return;
+			cy.resize();
+			cy.layout(this.layout()).run();
+		});
 	}
 
 	private layout(): cytoscape.LayoutOptions {
 		const l = this.plugin.settings.layout;
-		if (l === 'breadthfirst') return { name: 'breadthfirst', roots: [this.center!], directed: false, spacingFactor: 1.4, animate: false };
+		if (l === 'breadthfirst') return { name: 'breadthfirst', fit: true, padding: 40, roots: [this.center!], directed: false, spacingFactor: 1.4, animate: false };
 		if (l === 'concentric') {
-			return { name: 'concentric', animate: false, minNodeSpacing: 40, concentric: (n) => (n.data('kind') === 'center' ? 10 : 1), levelWidth: () => 1 };
+			return { name: 'concentric', animate: false, minNodeSpacing: 60, fit: true, padding: 40, concentric: (n) => (n.data('kind') === 'center' ? 10 : 1), levelWidth: () => 1 };
 		}
-		return { name: 'cose', animate: false, idealEdgeLength: () => 160, nodeRepulsion: () => 12000, padding: 30 };
+		return { name: 'cose', animate: false, fit: true, idealEdgeLength: () => 220, nodeRepulsion: () => 400000, nodeOverlap: 40, gravity: 0.2, numIter: 2500, padding: 40 };
 	}
 }
