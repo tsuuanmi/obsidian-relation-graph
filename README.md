@@ -39,6 +39,21 @@ Default pairs and rules live in `src/core/defaults.ts` and can be edited as JSON
 - **Add relation** (`Add relation to current note…`): pick a relation type, then a note. Adds a line to the Relations section of both notes (created when missing). Existing relations are not added twice.
 - **Check relations**: line problems, relations listed in one note only (with a button to write the other side), conflicts (a one-only relation such as `father` with several notes), relations written twice and links to notes that do not exist, each with a link to its note and line.
 
+## Install
+
+The plugin is not in the community store; install it from this GitHub repository with [BRAT](https://github.com/TfTHacker/obsidian42-brat):
+
+1. Settings → Community plugins → Browse, install and enable **BRAT**.
+2. The repository is private, so first create a GitHub token that can read it (fine-grained, this repository, *Contents: Read-only*) and paste it in BRAT's settings under **Personal access token**.
+3. Command palette → **BRAT: Add a beta plugin for testing** → `tsuuanmi/obsidian-relation-graph` → pick the latest version.
+4. Enable **Relation Graph** under Community plugins. BRAT checks for new releases on start-up.
+
+Manual install: download `main.js`, `manifest.json` and `styles.css` from the latest release into `<vault>/.obsidian/plugins/relation-graph/`.
+
+## Release
+
+Bump the version (`npm version patch`, which also updates `manifest.json` and `versions.json`), push the commit, then push a tag equal to the version without a `v` (`git push origin 0.1.1`). The Release workflow tests, builds and publishes the three files.
+
 ## Develop
 
 ```bash

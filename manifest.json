@@ -3,7 +3,7 @@
 	"name": "Relation Graph",
 	"version": "0.1.0",
 	"minAppVersion": "1.7.2",
-	"description": "Typed two-way relations between notes, stored in frontmatter, with an ego graph that labels both directions.",
+	"description": "Typed two-way relations between notes, kept in a Relations section of each note, with a graph that draws both directions.",
 	"author": "Superman",
 	"isDesktopOnly": false
 }
