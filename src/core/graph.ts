@@ -23,7 +23,7 @@ export class RelationGraph {
 					e = { id, pair: c.pair, from: c.from, to: c.to, declared: [] };
 					this.edges.set(id, e);
 				}
-				e.declared.push(r.line ?? -1);
+				e.declared.push({ line: r.line ?? -1, source: r.source });
 			}
 		}
 		for (const e of this.edges.values()) {
@@ -76,9 +76,21 @@ export class RelationGraph {
 		return [...out.values()];
 	}
 
-	/** Edges written more than once (also when once from each side). */
+	/** Edges written more than once in the same note's section. */
 	duplicates(): Edge[] {
-		return [...this.edges.values()].filter((e) => e.declared.length > 1);
+		return [...this.edges.values()].filter((e) => new Set(e.declared.map((d) => d.source)).size < e.declared.length);
+	}
+
+	/** Sides that do not list an edge yet: `path`'s section should get `key [[target]]`. */
+	missing(): { edge: Edge; path: string; key: string; target: string }[] {
+		const res: { edge: Edge; path: string; key: string; target: string }[] = [];
+		for (const e of this.edges.values()) {
+			if (isUnresolved(e.from) || isUnresolved(e.to)) continue;
+			const sources = new Set(e.declared.map((d) => d.source));
+			if (!sources.has(e.from)) res.push({ edge: e, path: e.from, key: e.pair.key, target: e.to });
+			if (!sources.has(e.to)) res.push({ edge: e, path: e.to, key: e.pair.inverse, target: e.from });
+		}
+		return res;
 	}
 
 	/** Single-valued keys that hold more than one link. */

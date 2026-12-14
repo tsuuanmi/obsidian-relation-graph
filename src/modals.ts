@@ -1,4 +1,4 @@
-import { App, FuzzySuggestModal, Modal, Setting, TFile } from 'obsidian';
+import { App, FuzzySuggestModal, Modal, Notice, Setting, TFile } from 'obsidian';
 import type { Ontology } from './core/ontology';
 import { isUnresolved, UNRESOLVED } from './core/types';
 import type { RelationIndex } from './index';
@@ -42,8 +42,9 @@ export class CheckModal extends Modal {
 		const conflicts = g.conflicts();
 		const dupes = g.duplicates();
 		const problems = this.index.parsed.problems;
+		const missing = g.missing();
 		const unresolved = [...g.edges.values()].filter((e) => isUnresolved(e.from) || isUnresolved(e.to));
-		el.createEl('p', { text: `${this.index.path}: ${g.edges.size} relations · ${problems.length} line problems · ${conflicts.length} conflicts · ${dupes.length} written twice · ${unresolved.length} pointing to missing notes` });
+		el.createEl('p', { text: `${this.index.path}: ${g.edges.size} relations · ${problems.length} line problems · ${missing.length} missing sides · ${conflicts.length} conflicts · ${dupes.length} written twice · ${unresolved.length} pointing to missing notes` });
 
 		const list = (title: string, items: { text: string; line?: number }[]) => {
 			if (!items.length) return;
@@ -60,11 +61,18 @@ export class CheckModal extends Modal {
 		};
 		const name = (p: string) => (isUnresolved(p) ? p.slice(UNRESOLVED.length) : basename(p));
 		list('Line problems', problems.map((p) => ({ text: `${p.message}: ${p.text}`, line: p.line })));
+		list('Listed under one note only (the other side is missing)', missing.map((m) => ({ text: `## [[${name(m.path)}]] needs: ${m.key} [[${name(m.target)}]]`, line: m.edge.declared[0]?.line })));
 		list('Conflicts (one-only relation with several notes)', conflicts.map((c) => ({ text: `${name(c.path)}: ${c.key} = ${c.targets.map(name).join(', ')}` })));
-		list('Written more than once', dupes.map((e) => ({ text: `${name(e.from)} ${e.pair.key} ${name(e.to)}`, line: e.declared[1] })));
-		list('Pointing to missing notes', unresolved.map((e) => ({ text: `${name(e.from)} ${e.pair.key} ${name(e.to)}`, line: e.declared[0] })));
+		list('Written more than once', dupes.map((e) => ({ text: `${name(e.from)} ${e.pair.key} ${name(e.to)}`, line: e.declared[e.declared.length - 1]?.line })));
+		list('Pointing to missing notes', unresolved.map((e) => ({ text: `${name(e.from)} ${e.pair.key} ${name(e.to)}`, line: e.declared[0]?.line })));
 
 		new Setting(el)
+			.addButton((b) => b.setButtonText(`Write ${missing.length} missing sides`).setDisabled(!missing.length).onClick(async () => {
+				b.setDisabled(true);
+				const n = await this.index.writeMissing();
+				new Notice(`Relation Graph: wrote ${n} lines.`);
+				this.close();
+			}))
 			.addButton((b) => b.setButtonText('Open Relations file').setCta().onClick(() => { this.openAt(); this.close(); }))
 			.addButton((b) => b.setButtonText('Close').onClick(() => this.close()));
 	}

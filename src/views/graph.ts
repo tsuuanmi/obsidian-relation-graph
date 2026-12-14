@@ -1,6 +1,6 @@
 import cytoscape, { Core, ElementDefinition } from 'cytoscape';
 import { ItemView, TFile, WorkspaceLeaf } from 'obsidian';
-import { GROUP_COLORS, GROUP_LABELS } from '../core/defaults';
+import { GROUP_LABELS } from '../core/defaults';
 import { isUnresolved, UNRESOLVED, ViewEdge } from '../core/types';
 import type RelationGraphPlugin from '../main';
 import { basename } from './panel';
@@ -97,7 +97,6 @@ export class RelationGraphView extends ItemView {
 		const groups = new Set(this.plugin.settings.pairs.map((p) => p.group));
 		for (const g of groups) {
 			const chip = t.createEl('button', { text: GROUP_LABELS[g] ?? g, cls: 'relation-graph-chip' });
-			chip.style.borderColor = GROUP_COLORS[g] ?? 'var(--text-muted)';
 			if (this.hiddenGroups.has(g)) chip.addClass('is-off');
 			chip.onclick = () => {
 				if (this.hiddenGroups.has(g)) this.hiddenGroups.delete(g); else this.hiddenGroups.add(g);
@@ -143,14 +142,14 @@ export class RelationGraphView extends ItemView {
 					const clusterId = `cluster|${n}|${key}`;
 					if (fresh.length > s.collapseAbove && !this.expanded.has(clusterId)) {
 						addNode(clusterId, { label: `+${fresh.length} ${list[0]!.label}`, kind: 'cluster' });
-						edges.set(clusterId, { data: { id: `e|${clusterId}`, source: n, target: clusterId, group: list[0]!.group, tlabel: '', slabel: '' } });
+						edges.set(clusterId, { data: { id: `e|${clusterId}`, source: n, target: clusterId, group: list[0]!.group, label: '' } });
 						continue;
 					}
 					for (const v of fresh) {
 						addNode(v.other);
-						edges.set(v.edgeId, {
-							data: { id: v.edgeId, source: n, target: v.other, group: v.group, tlabel: v.label, slabel: v.backLabel },
-						});
+						// One edge per direction: n -> other says what other is to n, and back.
+						edges.set(v.edgeId, { data: { id: `${v.edgeId}|fwd`, source: n, target: v.other, group: v.group, label: v.label } });
+						edges.set(`${v.edgeId}|back`, { data: { id: `${v.edgeId}|back`, source: v.other, target: n, group: v.group, label: v.backLabel } });
 						if (!depthOf.has(v.other) && !isUnresolved(v.other)) {
 							depthOf.set(v.other, d);
 							next.push(v.other);
@@ -164,7 +163,7 @@ export class RelationGraphView extends ItemView {
 			for (const v of g.infer(center, s.rules)) {
 				if (this.hiddenGroups.has(v.group) || hidden(v.other)) continue;
 				addNode(v.other);
-				edges.set(v.edgeId, { data: { id: v.edgeId, source: center, target: v.other, group: v.group, tlabel: v.label, slabel: '', derived: 1 } });
+				edges.set(v.edgeId, { data: { id: v.edgeId, source: center, target: v.other, group: v.group, label: v.label, derived: 1 } });
 			}
 		}
 		return [...nodes.values(), ...edges.values()];
@@ -195,7 +194,7 @@ export class RelationGraphView extends ItemView {
 		const accent = v('--interactive-accent', '#7c3aed');
 		const font = getComputedStyle(document.body).fontFamily || 'sans-serif';
 		probe.remove();
-		const color = (g: string) => GROUP_COLORS[g] ?? muted;
+		const line = v('--text-faint', '#aaa');
 
 		const cy = cytoscape({
 			container: this.canvasEl,
@@ -212,16 +211,15 @@ export class RelationGraphView extends ItemView {
 				{ selector: 'node[kind = "unresolved"]', style: { 'border-style': 'dashed', 'color': muted } },
 				{ selector: 'node[kind = "cluster"]', style: { 'shape': 'ellipse', 'border-style': 'dotted', 'color': muted } },
 				{ selector: 'edge', style: {
-					'curve-style': 'bezier', 'width': 1.5, 'line-color': (e: cytoscape.EdgeSingular) => color(String(e.data('group'))),
-					'target-label': 'data(tlabel)', 'source-label': 'data(slabel)',
-					'target-text-offset': 60, 'source-text-offset': 60, 'font-size': 10, 'font-family': font,
-					'color': text, 'text-background-color': bg, 'text-background-opacity': 0.9, 'text-background-padding': '2px',
+					'curve-style': 'bezier', 'control-point-step-size': 46, 'width': 1.2, 'line-color': line,
+					'label': 'data(label)', 'font-size': 10, 'font-family': font, 'color': muted,
+					'text-background-color': bg, 'text-background-opacity': 0.9, 'text-background-padding': '2px',
 					'text-rotation': 'autorotate',
-					'source-arrow-shape': 'triangle', 'target-arrow-shape': 'triangle', 'arrow-scale': 1.1,
-					'source-arrow-color': (e: cytoscape.EdgeSingular) => color(String(e.data('group'))),
-					'target-arrow-color': (e: cytoscape.EdgeSingular) => color(String(e.data('group'))),
+					'target-arrow-shape': 'triangle', 'target-arrow-color': line, 'arrow-scale': 1,
 				} },
-				{ selector: 'edge[derived]', style: { 'line-style': 'dashed', 'source-label': '', 'source-arrow-shape': 'none' } },
+				{ selector: 'edge[derived]', style: { 'line-style': 'dashed', 'line-dash-pattern': [4, 4] } },
+				{ selector: 'node:selected, node.is-hover', style: { 'border-color': accent } },
+				{ selector: 'edge.is-near', style: { 'line-color': accent, 'target-arrow-color': accent, 'color': text, 'width': 1.6 } },
 			],
 			layout: this.layout(),
 		});
@@ -234,6 +232,16 @@ export class RelationGraphView extends ItemView {
 			const oe = ev.originalEvent as MouseEvent | undefined;
 			if (oe && (oe.ctrlKey || oe.metaKey)) { void this.app.workspace.openLinkText(id, '', true); return; }
 			if (id !== this.center) this.setCenter(id);
+		});
+		cy.on('mouseover', 'node', (ev) => {
+			const node = ev.target as cytoscape.NodeSingular;
+			node.addClass('is-hover');
+			node.connectedEdges().addClass('is-near');
+		});
+		cy.on('mouseout', 'node', (ev) => {
+			const node = ev.target as cytoscape.NodeSingular;
+			node.removeClass('is-hover');
+			node.connectedEdges().removeClass('is-near');
 		});
 		cy.on('dbltap', 'node', (ev) => {
 			const node = ev.target as cytoscape.NodeSingular;
@@ -251,8 +259,8 @@ export class RelationGraphView extends ItemView {
 		const l = this.plugin.settings.layout;
 		if (l === 'breadthfirst') return { name: 'breadthfirst', fit: true, padding: 40, roots: [this.center!], directed: false, spacingFactor: 1.4, animate: false };
 		if (l === 'concentric') {
-			return { name: 'concentric', animate: false, minNodeSpacing: 60, fit: true, padding: 40, concentric: (n) => (n.data('kind') === 'center' ? 10 : 1), levelWidth: () => 1 };
+			return { name: 'concentric', animate: false, minNodeSpacing: 90, fit: true, padding: 40, concentric: (n) => (n.data('kind') === 'center' ? 10 : 1), levelWidth: () => 1 };
 		}
-		return { name: 'cose', animate: false, fit: true, idealEdgeLength: () => 220, nodeRepulsion: () => 400000, nodeOverlap: 40, gravity: 0.2, numIter: 2500, padding: 40 };
+		return { name: 'cose', animate: false, fit: true, idealEdgeLength: () => 260, nodeRepulsion: () => 400000, nodeOverlap: 40, gravity: 0.2, numIter: 2500, padding: 40 };
 	}
 }

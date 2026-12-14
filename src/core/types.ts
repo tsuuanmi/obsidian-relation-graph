@@ -53,8 +53,8 @@ export interface Edge {
 	from: string;
 	/** The note that holds `pair.inverse`. */
 	to: string;
-	/** Lines of the Relations file that declare this edge (more than one = written twice). */
-	declared: number[];
+	/** Where this edge is written: the line in the Relations file and the section note it is under. */
+	declared: { line: number; source: string }[];
 }
 
 /** An edge seen from one of its ends. */

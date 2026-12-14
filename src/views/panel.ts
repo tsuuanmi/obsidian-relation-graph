@@ -1,5 +1,4 @@
 import { ItemView, TFile, WorkspaceLeaf } from 'obsidian';
-import { GROUP_COLORS } from '../core/defaults';
 import { isUnresolved, UNRESOLVED, ViewEdge } from '../core/types';
 import type RelationGraphPlugin from '../main';
 
@@ -71,7 +70,6 @@ export class RelationPanelView extends ItemView {
 		for (const [label, items] of byLabel) {
 			const box = el.createDiv({ cls: 'relation-graph-group' });
 			const title = box.createDiv({ cls: 'relation-graph-label' });
-			title.style.borderLeftColor = GROUP_COLORS[items[0]!.group] ?? 'var(--text-muted)';
 			title.setText(label);
 			const ul = box.createEl('ul');
 			for (const v of items) {
@@ -92,7 +90,7 @@ export class RelationPanelView extends ItemView {
 				if (meta) li.createDiv({ text: meta, cls: 'relation-graph-muted relation-graph-meta' });
 				const tools = li.createSpan({ cls: 'relation-graph-item-tools' });
 				const show = tools.createEl('a', { text: 'edit', cls: 'relation-graph-tool', attr: { 'aria-label': 'Show this line in the Relations file' } });
-				show.onclick = (ev) => { ev.preventDefault(); void index.open(edge.declared[0]); };
+				show.onclick = (ev) => { ev.preventDefault(); void index.open(edge.declared.find((d) => d.source === this.file?.path)?.line ?? edge.declared[0]?.line); };
 				const del = tools.createEl('a', { text: '×', cls: 'relation-graph-tool', attr: { 'aria-label': 'Remove this relation' } });
 				del.onclick = (ev) => { ev.preventDefault(); void index.removeEdge(edge); };
 			}

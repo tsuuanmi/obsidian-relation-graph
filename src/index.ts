@@ -1,5 +1,4 @@
 import { App, Events, Notice, TAbstractFile, TFile, getLinkpath, normalizePath } from 'obsidian';
-import { GROUP_LABELS } from './core/defaults';
 import { makeLookup, RelationGraph } from './core/graph';
 import { Ontology } from './core/ontology';
 import { Fields, formatRelation, insertRelation, ParseResult, parseRelations, removeRelation } from './core/relfile';
@@ -8,10 +7,9 @@ import type { RelationGraphSettings } from './settings';
 
 const NEW_FILE = `# Relations
 
-One relation per line: \`- [[Note]] key [[Other note]]\`, read as "Note's key is Other note".
-Write each relation once; the Relation Graph plugin shows the inverse on the other note.
-Several notes can share one line: \`- [[Dad]] children [[A]], [[B]]\`.
-Optional fields at the end: \`(since:: 2024)\`, \`(until:: 2025-06)\`, \`(comment:: any text)\`.
+One section per note: \`## [[Note]]\`, then one relation per line: \`- key [[Other note]]\`, read as "Note's key is Other note".
+Each relation is listed under both notes (\`father\` under the child, \`children\` under the parent). "Add relation" writes both sides; "Check relations" finds a missing side.
+Several notes can share one line: \`- children [[A]], [[B]]\`. Optional fields at the end: \`(since:: 2024)\`, \`(until:: 2025-06)\`, \`(comment:: any text)\`.
 `;
 
 /**
@@ -134,24 +132,45 @@ export class RelationIndex extends Events {
 		return this.app.vault.create(this.path, NEW_FILE);
 	}
 
-	/** Add "`target` is `source`'s `key`" to the Relations file. Returns false when it already exists. */
+	/** Write `key [[target]]` lines into the sections of their notes. */
+	private async writeItems(items: { path: string; key: string; target: string; fields?: Fields }[]) {
+		if (!items.length) return;
+		const file = await this.ensureFile();
+		await this.app.vault.process(file, (text) => {
+			for (const it of items) {
+				const item = formatRelation(it.key, [this.linkFor(it.target)], it.fields ?? {});
+				text = insertRelation(text, (lt) => this.resolve(lt) === it.path, this.linkFor(it.path), item);
+			}
+			return text;
+		});
+	}
+
+	/** Add "`target` is `source`'s `key`" under both notes. Returns false when it already exists. */
 	async addRelation(source: TFile, key: string, target: TFile, fields: Fields = {}): Promise<boolean> {
 		const c = this.ontology.canonicalize({ source: source.path, key, target: target.path }, makeLookup(this.raw, this.genders));
-		if (c && this.graph.edges.has(this.ontology.edgeId(c))) return false;
-		const group = this.ontology.pairOfKey(key)?.group ?? 'knowledge';
-		const heading = GROUP_LABELS[group] ?? 'Other';
-		const item = formatRelation(this.linkFor(source.path), key, [this.linkFor(target.path)], fields);
-		const file = await this.ensureFile();
-		await this.app.vault.process(file, (text) => insertRelation(text, heading, item));
+		if (!c || this.graph.edges.has(this.ontology.edgeId(c))) return false;
+		// The canonical edge runs from the note that holds pair.key to the one that holds pair.inverse.
+		const back = c.from === source.path ? c.pair.inverse : c.pair.key;
+		await this.writeItems([
+			{ path: source.path, key, target: target.path, fields },
+			{ path: target.path, key: back, target: source.path, fields },
+		]);
 		return true;
 	}
 
-	/** Remove every line (or part of a line) that declares `edge`. */
+	/** Write the missing side of every relation that is listed under one note only. */
+	async writeMissing(): Promise<number> {
+		const m = this.graph.missing();
+		await this.writeItems(m.map((x) => ({ path: x.path, key: x.key, target: x.target, fields: this.fieldsOf(x.edge) })));
+		return m.length;
+	}
+
+	/** Remove every line (or part of a line) that declares `edge`, in both notes' sections. */
 	async removeEdge(edge: Edge) {
 		const file = this.file;
 		if (!file) return;
 		// Bottom-up so earlier line numbers stay valid when a line is dropped.
-		const lines = [...new Set(edge.declared)].filter((l) => l >= 0).sort((a, b) => b - a);
+		const lines = [...new Set(edge.declared.map((d) => d.line))].filter((l) => l >= 0).sort((a, b) => b - a);
 		const ends = new Set([edge.from, edge.to]);
 		await this.app.vault.process(file, (text) => {
 			for (const l of lines) text = removeRelation(text, l, (lt) => ends.has(this.resolve(lt)));
@@ -160,10 +179,13 @@ export class RelationIndex extends Events {
 		new Notice('Relation removed from the Relations file.');
 	}
 
-	/** Optional fields of an edge, from the first line that declares it. */
+	/** Optional fields of an edge, from the first line that has any. */
 	fieldsOf(edge: Edge): Fields {
-		const l = edge.declared[0];
-		return (l === undefined ? undefined : this.fields.get(l)) ?? {};
+		for (const d of edge.declared) {
+			const f = this.fields.get(d.line);
+			if (f) return f;
+		}
+		return {};
 	}
 
 	/** Open the Relations file, optionally at a line. */
