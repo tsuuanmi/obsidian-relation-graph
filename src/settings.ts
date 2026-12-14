@@ -21,13 +21,13 @@ export interface RelationGraphSettings {
 export const DEFAULT_SETTINGS: RelationGraphSettings = {
 	pairs: DEFAULT_PAIRS,
 	rules: DEFAULT_RULES,
-	relationsFile: 'Resources/Relations.md',
+	relationsFile: 'Resources/relations.json',
 	hiddenFolders: [],
 	showDerived: true,
 	graphDepth: 1,
 	collapseAbove: 8,
 	layout: 'concentric',
-	version: 3,
+	version: 4,
 };
 
 export class RelationGraphSettingTab extends PluginSettingTab {
@@ -42,7 +42,7 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Relations file')
-			.setDesc('Every relation is one line in this note: - [[Note]] key [[Other note]]. Created on the first "Add relation".')
+			.setDesc('JSON file with every relation, one object per edge: {"from": "Note", "type": "employer", "to": "Other note"}. Created on the first "Add relation", with relations.schema.json next to it.')
 			.addText((t) => t.setValue(s.relationsFile).onChange(async (v) => {
 				s.relationsFile = v.trim() || DEFAULT_SETTINGS.relationsFile;
 				await this.plugin.saveSettings(true);
@@ -75,7 +75,7 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 			}));
 
 		jsonSetting(containerEl, 'Relation pairs (JSON)',
-			'key = the role of the second note for the first one, as written in the Relations file. inverse = the same relation seen from the other note. single = at most one per note. gender = gender of the note the key points to (picks father or mother).',
+			'key = the role of the second note for the first one, as stored in relations.json. inverse = the same relation seen from the other note. single = at most one per note. gender = gender of the note the key points to (picks father or mother).',
 			s.pairs, async (v) => {
 				if (!Array.isArray(v) || !v.every(isPair)) throw new Error('Each item needs key, inverse, label, inverseLabel and group');
 				s.pairs = v as RelationPair[];
@@ -92,7 +92,7 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Restore defaults')
-			.setDesc('Reset relation pairs and inference rules. The Relations file is not touched.')
+			.setDesc('Reset relation pairs and inference rules. relations.json is not touched.')
 			.addButton((b) => b.setButtonText('Restore').onClick(async () => {
 				s.pairs = DEFAULT_PAIRS;
 				s.rules = DEFAULT_RULES;

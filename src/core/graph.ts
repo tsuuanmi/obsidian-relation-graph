@@ -1,7 +1,7 @@
 import { Lookup, Ontology } from './ontology';
 import { Edge, Gender, InferenceRule, RawEdge, ViewEdge, isUnresolved } from './types';
 
-/** All typed edges of the vault, built from the Relations file. Raw edges are grouped by source note. */
+/** All typed edges of the vault, built from relations.json. Raw edges are grouped by source note. */
 export class RelationGraph {
 	readonly edges = new Map<string, Edge>();
 	readonly adj = new Map<string, ViewEdge[]>();
@@ -23,7 +23,7 @@ export class RelationGraph {
 					e = { id, pair: c.pair, from: c.from, to: c.to, declared: [] };
 					this.edges.set(id, e);
 				}
-				e.declared.push({ line: r.line ?? -1, target: r.target });
+				e.declared.push(r.index ?? -1);
 			}
 		}
 		for (const e of this.edges.values()) {

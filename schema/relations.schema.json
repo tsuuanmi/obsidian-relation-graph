@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Relation Graph relations",
+  "description": "Typed relations between Obsidian notes. Read each edge as \"to is from's type\". Store each relation once.",
+  "type": "object",
+  "required": [
+    "version",
+    "edges"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "type",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Link text of the first note (name, or path if the name is not unique)"
+          },
+          "type": {
+            "enum": [
+              "brand",
+              "children",
+              "colleagues",
+              "contributors",
+              "ecosystem",
+              "ecosystem_members",
+              "employees",
+              "employer",
+              "events",
+              "father",
+              "friends",
+              "mother",
+              "org_projects",
+              "organization",
+              "owner",
+              "owns",
+              "parents",
+              "part_of",
+              "participants",
+              "partner",
+              "parts",
+              "products",
+              "projects",
+              "related",
+              "siblings",
+              "spouse",
+              "used_by",
+              "uses"
+            ],
+            "description": "Role of \"to\" for \"from\""
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Link text of the second note"
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+          },
+          "until": {
+            "type": "string",
+            "pattern": "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
+          },
+          "comment": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

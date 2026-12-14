@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PAIRS, DEFAULT_RULES } from '../src/core/defaults';
 import { RelationGraph } from '../src/core/graph';
 import { Ontology } from '../src/core/ontology';
-import { formatRelation, insertRelation, parseRelations, removeRelation } from '../src/core/relfile';
+import { parseStore, serializeStore, storeSchema } from '../src/core/store';
 import { Gender, RawEdge } from '../src/core/types';
 
 const ont = new Ontology(DEFAULT_PAIRS);
@@ -81,59 +81,45 @@ describe('inference', () => {
 	});
 });
 
-describe('Relations file', () => {
-	const isKey = (k: string) => ont.isRelationKey(k);
-	const text = [
-		'---',
-		'tags: [Resource]',
-		'---',
-		'# Relations',
-		'Read `- [[Note]] key [[Other]]` as a sentence.',
-		'',
-		'## Family',
-		'',
-		'- [[Tran Nhat Tan]] father [[Dad]]',
-		'- [[Dad]] children [[Tran Minh Quang]], [[Tran Nhat Tan|Tan]]',
-		'',
-		'## Things',
-		'',
-		'- [[Smartphone|iPhone 16 Pro]] ecosystem [[Apple#Products]]',
-		'- [[A]] boss [[B]]',
-		'```',
-		'- [[X]] father [[Y]]',
-		'```',
-	].join('\n');
-
-	it('parses one or several targets, aliases and headings', () => {
-		const r = parseRelations(text, isKey);
-		expect(r.relations).toEqual([
-			{ line: 8, source: 'Tran Nhat Tan', key: 'father', targets: ['Dad'] },
-			{ line: 9, source: 'Dad', key: 'children', targets: ['Tran Minh Quang', 'Tran Nhat Tan'] },
-			{ line: 13, source: 'Smartphone', key: 'ecosystem', targets: ['Apple'] },
-		]);
-		expect(r.unknown).toEqual([{ line: 14, key: 'boss', text: '- [[A]] boss [[B]]' }]);
+describe('relations.json', () => {
+	const isType = (k: string) => ont.isRelationKey(k);
+	const text = JSON.stringify({
+		$schema: './relations.schema.json',
+		version: 1,
+		edges: [
+			{ from: 'Tran Nhat Tan', type: 'employer', to: 'GeneStory', since: '2024-03' },
+			{ from: '[[Dad|Bố]]', type: 'children', to: 'Tran Nhat Tan' },
+			{ from: 'A', type: 'boss', to: 'B' },
+			{ from: 'A', type: 'spouse' },
+			{ from: 'A', type: 'spouse', to: 'B', since: 'last year' },
+			{ from: 'A', type: 'spouse', to: 'B', colour: 'red' },
+		],
 	});
 
-	it('appends inside an existing section', () => {
-		const out = insertRelation(text, 'Family', formatRelation('[[Mom]]', 'children', ['[[Tran Nhat Tan]]']));
-		expect(out.split('\n')[10]).toBe('- [[Mom]] children [[Tran Nhat Tan]]');
-		expect(out.split('\n')[11]).toBe('');
+	it('reads valid edges and reports the rest by index', () => {
+		const s = parseStore(text, isType);
+		expect(s.edges[0]).toEqual({ from: 'Tran Nhat Tan', type: 'employer', to: 'GeneStory', since: '2024-03' });
+		expect(s.edges[1]).toMatchObject({ from: 'Dad', to: 'Tran Nhat Tan' });
+		expect(s.problems.map((p) => p.index)).toEqual([2, 3, 4, 5]);
+		expect(s.problems[0]!.message).toContain('boss');
+		expect(s.raw).toHaveLength(6);
+		expect(s.writable).toBe(true);
 	});
 
-	it('creates a missing section at the end', () => {
-		const out = insertRelation('# Relations\n', 'Work', '- [[Tan]] employer [[GeneStory]]');
-		expect(out).toBe('# Relations\n\n## Work\n\n- [[Tan]] employer [[GeneStory]]\n');
+	it('refuses to write a broken file', () => {
+		expect(parseStore('{ "edges": [', isType).writable).toBe(false);
+		expect(parseStore('', isType).writable).toBe(true);
 	});
 
-	it('fills an empty section', () => {
-		const out = insertRelation('## Work\n\n## Family\n- [[A]] spouse [[B]]', 'Work', '- [[Tan]] employer [[GeneStory]]');
-		expect(out).toBe('## Work\n\n- [[Tan]] employer [[GeneStory]]\n\n## Family\n- [[A]] spouse [[B]]');
+	it('writes one edge per line, keeping entries it could not read', () => {
+		const s = parseStore(text, isType);
+		const out = serializeStore(s.raw);
+		expect(out.split('\n')[4]).toBe('    { "from": "Tran Nhat Tan", "type": "employer", "to": "GeneStory", "since": "2024-03" },');
+		expect(JSON.parse(out)).toEqual(JSON.parse(text));
 	});
 
-	it('removes one target or the whole line', () => {
-		const one = removeRelation(text, 9, (t) => t === 'Tran Nhat Tan');
-		expect(one.split('\n')[9]).toBe('- [[Dad]] children [[Tran Minh Quang]]');
-		const all = removeRelation(text, 8, (t) => t === 'Dad');
-		expect(all.split('\n')[8]).toBe('- [[Dad]] children [[Tran Minh Quang]], [[Tran Nhat Tan|Tan]]');
+	it('lists the ontology types in the schema', () => {
+		const schema = storeSchema(ont.keys()) as { properties: { edges: { items: { properties: { type: { enum: string[] } } } } } };
+		expect(schema.properties.edges.items.properties.type.enum).toContain('employer');
 	});
 });
