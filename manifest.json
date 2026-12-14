@@ -1,0 +1,9 @@
+{
+	"id": "relation-graph",
+	"name": "Relation Graph",
+	"version": "0.1.0",
+	"minAppVersion": "1.7.2",
+	"description": "Typed two-way relations between notes, stored in frontmatter, with an ego graph that labels both directions.",
+	"author": "Superman",
+	"isDesktopOnly": false
+}
