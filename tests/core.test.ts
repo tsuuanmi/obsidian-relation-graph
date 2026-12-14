@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PAIRS, DEFAULT_RULES } from '../src/core/defaults';
+import { DEFAULT_PAIRS, DEFAULT_RULES, mergeDefaults } from '../src/core/defaults';
 import { RelationGraph } from '../src/core/graph';
 import { Ontology } from '../src/core/ontology';
 import { formatRelation, insertRelation, parseNoteRelations, removeRelation } from '../src/core/relfile';
@@ -170,5 +170,26 @@ describe('# Relations section', () => {
 	it('removes one target or the whole line, keeping fields', () => {
 		expect(removeRelation('- owns [[A]], [[B]] (since:: 2020)', 0, (t) => t === 'A')).toBe('- owns [[B]] (since:: 2020)');
 		expect(removeRelation('x\n- father [[Dad]]\ny', 1, (t) => t === 'Dad')).toBe('x\ny');
+	});
+});
+
+describe('new pairs (v7)', () => {
+	it('infers housemates, classmates and teammates', () => {
+		const g = graph([
+			e('Tan.md', 'home', 'House.md'), e('Hiep.md', 'home', 'House.md'),
+			e('Tan.md', 'school', 'CTAI.md'), e('Tin.md', 'school', 'CTAI.md'),
+			e('Tan.md', 'manager', 'Nam.md'), e('Trang.md', 'manager', 'Nam.md'),
+		]);
+		const d = g.infer('Tan.md', DEFAULT_RULES).map((v) => `${v.other}:${v.label}`).sort();
+		expect(d).toEqual(['Hiep.md:Housemate', 'Tin.md:Classmate', 'Trang.md:Teammate']);
+		expect(g.neighbours('Nam.md').map((v) => v.label)).toEqual(['Report', 'Report']);
+	});
+	it('adds missing defaults without touching saved ones', () => {
+		const custom = { ...DEFAULT_PAIRS[0]!, label: 'Bố' };
+		const m = mergeDefaults([custom], []);
+		expect(m.pairs[0]!.label).toBe('Bố');
+		expect(m.pairs.some((p) => p.key === 'home')).toBe(true);
+		expect(m.pairs.filter((p) => p.key === 'father')).toHaveLength(1);
+		expect(m.rules).toHaveLength(DEFAULT_RULES.length);
 	});
 });

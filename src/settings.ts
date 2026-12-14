@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS: RelationGraphSettings = {
 	graphDepth: 1,
 	collapseAbove: 8,
 	layout: 'concentric',
-	version: 6,
+	version: 7,
 };
 
 export class RelationGraphSettingTab extends PluginSettingTab {

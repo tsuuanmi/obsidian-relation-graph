@@ -1,4 +1,5 @@
 import { Notice, Plugin, TFile, WorkspaceLeaf } from 'obsidian';
+import { mergeDefaults } from './core/defaults';
 import { relationLint } from './editor';
 import { RelationIndex } from './index';
 import { CheckModal, KeyModal, NoteModal } from './modals';
@@ -97,8 +98,14 @@ export default class RelationGraphPlugin extends Plugin {
 			const old = this.settings as unknown as Record<string, unknown>;
 			delete old.autoSync;
 			// v6 keeps relations in each note's # Relations section; the central file setting is gone.
-			delete old.relationsFile;
-			this.settings.noWriteFolders = DEFAULT_SETTINGS.noWriteFolders;
+			if ((saved.version ?? 1) < 6) {
+				delete old.relationsFile;
+				this.settings.noWriteFolders = DEFAULT_SETTINGS.noWriteFolders;
+			}
+			// v7 adds relatives, manager, school, supervisor and home; keep the user's own pairs and rules.
+			const merged = mergeDefaults(this.settings.pairs, this.settings.rules);
+			this.settings.pairs = merged.pairs;
+			this.settings.rules = merged.rules;
 			this.settings.version = DEFAULT_SETTINGS.version;
 			await this.saveData(this.settings);
 		}
