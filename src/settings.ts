@@ -6,8 +6,10 @@ import type RelationGraphPlugin from './main';
 export interface RelationGraphSettings {
 	pairs: RelationPair[];
 	rules: InferenceRule[];
-	/** Vault path of the file that holds every relation. */
-	relationsFile: string;
+	/** Top-level heading that holds a note's relations. */
+	heading: string;
+	/** Folder prefixes the plugin reads but never writes into. */
+	noWriteFolders: string[];
 	/** Folder prefixes hidden from the graph and panel. */
 	hiddenFolders: string[];
 	showDerived: boolean;
@@ -21,13 +23,14 @@ export interface RelationGraphSettings {
 export const DEFAULT_SETTINGS: RelationGraphSettings = {
 	pairs: DEFAULT_PAIRS,
 	rules: DEFAULT_RULES,
-	relationsFile: 'Resources/Relations.md',
+	heading: 'Relations',
+	noWriteFolders: ['Journals/'],
 	hiddenFolders: [],
 	showDerived: true,
 	graphDepth: 1,
 	collapseAbove: 8,
 	layout: 'concentric',
-	version: 5,
+	version: 6,
 };
 
 export class RelationGraphSettingTab extends PluginSettingTab {
@@ -41,11 +44,19 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 		containerEl.empty();
 
 		new Setting(containerEl)
-			.setName('Relations file')
-			.setDesc('Note with every relation, one per line: - [[Note]] key [[Other note]] (since:: 2024) (comment:: …). Created on the first "Add relation".')
-			.addText((t) => t.setValue(s.relationsFile).onChange(async (v) => {
-				s.relationsFile = v.trim() || DEFAULT_SETTINGS.relationsFile;
+			.setName('Relations heading')
+			.setDesc('Top-level heading in each note that lists its relations, one per line: - key [[Other note]] (since:: 2024) (comment:: …).')
+			.addText((t) => t.setValue(s.heading).onChange(async (v) => {
+				s.heading = v.trim() || DEFAULT_SETTINGS.heading;
 				await this.plugin.saveSettings(true);
+			}));
+
+		new Setting(containerEl)
+			.setName('Read-only folders')
+			.setDesc('One path prefix per line. Relations in these notes are read but the plugin never writes there.')
+			.addTextArea((t) => t.setValue(s.noWriteFolders.join('\n')).onChange(async (v) => {
+				s.noWriteFolders = lines(v);
+				await this.plugin.saveSettings();
 			}));
 
 		new Setting(containerEl)
@@ -75,7 +86,7 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 			}));
 
 		jsonSetting(containerEl, 'Relation pairs (JSON)',
-			'key = the role of the second note for the first one, as written in the Relations file. inverse = the same relation seen from the other note. single = at most one per note. gender = gender of the note the key points to (picks father or mother).',
+			'key = the role of the second note for the first one, as written in a note\'s Relations section. inverse = the same relation seen from the other note. single = at most one per note. gender = gender of the note the key points to (picks father or mother).',
 			s.pairs, async (v) => {
 				if (!Array.isArray(v) || !v.every(isPair)) throw new Error('Each item needs key, inverse, label, inverseLabel and group');
 				s.pairs = v as RelationPair[];
@@ -92,7 +103,7 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Restore defaults')
-			.setDesc('Reset relation pairs and inference rules. The Relations file is not touched.')
+			.setDesc('Reset relation pairs and inference rules. Notes are not touched.')
 			.addButton((b) => b.setButtonText('Restore').onClick(async () => {
 				s.pairs = DEFAULT_PAIRS;
 				s.rules = DEFAULT_RULES;

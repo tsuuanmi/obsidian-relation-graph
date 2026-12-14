@@ -1,10 +1,10 @@
 import { RangeSetBuilder } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from '@codemirror/view';
 import { editorInfoField } from 'obsidian';
-import { parseRelations } from './core/relfile';
+import { parseNoteRelations } from './core/relfile';
 import type { RelationIndex } from './index';
 
-/** Marks lines of the Relations file that the plugin cannot read, while you type. */
+/** Marks lines of a note's Relations section that the plugin cannot read, while you type. */
 export function relationLint(index: RelationIndex) {
 	return ViewPlugin.fromClass(
 		class {
@@ -17,10 +17,9 @@ export function relationLint(index: RelationIndex) {
 			}
 			build(view: EditorView): DecorationSet {
 				const b = new RangeSetBuilder<Decoration>();
-				const file = view.state.field(editorInfoField, false)?.file;
-				if (!file || file.path !== index.path) return b.finish();
+				if (!view.state.field(editorInfoField, false)?.file) return b.finish();
 				const doc = view.state.doc;
-				const { problems } = parseRelations(doc.toString(), (k) => index.ontology.isRelationKey(k));
+				const { problems } = parseNoteRelations(doc.toString(), (k) => index.ontology.isRelationKey(k), index.heading);
 				const byLine = new Map<number, string[]>();
 				for (const p of problems) byLine.set(p.line, [...(byLine.get(p.line) ?? []), p.message]);
 				for (const [line, msgs] of [...byLine].sort((a, c) => a[0] - c[0])) {

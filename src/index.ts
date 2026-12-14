@@ -1,30 +1,27 @@
-import { App, Events, Notice, TAbstractFile, TFile, getLinkpath, normalizePath } from 'obsidian';
+import { App, Events, Notice, TFile, getLinkpath } from 'obsidian';
 import { makeLookup, RelationGraph } from './core/graph';
 import { Ontology } from './core/ontology';
-import { Fields, formatRelation, insertRelation, ParseResult, parseRelations, removeRelation } from './core/relfile';
+import { Fields, formatRelation, insertRelation, LineProblem, parseNoteRelations, removeRelation } from './core/relfile';
 import { Edge, Gender, RawEdge, UNRESOLVED } from './core/types';
 import type { RelationGraphSettings } from './settings';
 
-const NEW_FILE = `# Relations
-
-One section per note: \`## [[Note]]\`, then one relation per line: \`- key [[Other note]]\`, read as "Note's key is Other note".
-Each relation is listed under both notes (\`father\` under the child, \`children\` under the parent). "Add relation" writes both sides; "Check relations" finds a missing side.
-Several notes can share one line: \`- children [[A]], [[B]]\`. Optional fields at the end: \`(since:: 2024)\`, \`(until:: 2025-06)\`, \`(comment:: any text)\`.
-`;
+export interface NoteProblem extends LineProblem { path: string }
 
 /**
- * Reads the Relations file, keeps the relation graph up to date, and
- * writes new or removed relations back to that file. Notes are never changed;
- * only their `gender` property is read (to tell father from mother).
+ * Reads the `# Relations` section of every note, keeps the relation graph up
+ * to date, and writes added or removed relations into the notes on both ends.
+ * Besides that section, only the `gender` property is read (father vs mother).
  */
 export class RelationIndex extends Events {
 	ontology: Ontology;
 	private raw = new Map<string, RawEdge[]>();
 	private genders = new Map<string, Gender>();
-	private fields = new Map<number, Fields>();
+	/** `${path}:${line}` -> fields of that line. */
+	private fields = new Map<string, Fields>();
+	private problemsByPath = new Map<string, LineProblem[]>();
 	private cached: RelationGraph | null = null;
+	private pending = new Set<string>();
 	private timer: number | null = null;
-	parsed: ParseResult = { relations: [], problems: [] };
 	ready = false;
 
 	constructor(private app: App, private settings: () => RelationGraphSettings) {
@@ -32,19 +29,17 @@ export class RelationIndex extends Events {
 		this.ontology = new Ontology(settings().pairs);
 	}
 
-	get path(): string {
-		const p = normalizePath(this.settings().relationsFile || 'Resources/Relations.md');
-		return p.endsWith('.md') ? p : `${p}.md`;
-	}
-
-	get file(): TFile | null {
-		const f = this.app.vault.getAbstractFileByPath(this.path);
-		return f instanceof TFile ? f : null;
+	get heading(): string {
+		return this.settings().heading || 'Relations';
 	}
 
 	get graph(): RelationGraph {
 		if (!this.cached) this.cached = new RelationGraph(this.ontology, this.raw, this.genders);
 		return this.cached;
+	}
+
+	get problems(): NoteProblem[] {
+		return [...this.problemsByPath].flatMap(([path, list]) => list.map((p) => ({ ...p, path })));
 	}
 
 	reloadOntology() {
@@ -53,10 +48,21 @@ export class RelationIndex extends Events {
 	}
 
 	async rebuild() {
+		this.raw.clear();
 		this.genders.clear();
-		for (const f of this.app.vault.getMarkdownFiles()) this.readGender(f);
-		await this.readRelations();
+		this.fields.clear();
+		this.problemsByPath.clear();
+		const files = this.app.vault.getMarkdownFiles();
+		for (const f of files) this.readGender(f);
+		await Promise.all(files.filter((f) => this.hasSection(f)).map((f) => this.readNote(f)));
+		this.cached = null;
 		this.ready = true;
+		this.trigger('updated');
+	}
+
+	private hasSection(file: TFile): boolean {
+		const h = this.heading.toLowerCase();
+		return (this.app.metadataCache.getFileCache(file)?.headings ?? []).some((x) => x.level === 1 && x.heading.trim().toLowerCase() === h);
 	}
 
 	private readGender(file: TFile): boolean {
@@ -67,85 +73,104 @@ export class RelationIndex extends Events {
 		return before !== this.genders.get(file.path);
 	}
 
-	resolve(linktext: string): string {
+	resolve(linktext: string, from: string): string {
 		const lp = getLinkpath(linktext);
-		const dest = this.app.metadataCache.getFirstLinkpathDest(lp, this.path);
+		const dest = this.app.metadataCache.getFirstLinkpathDest(lp, from);
 		return dest ? dest.path : UNRESOLVED + lp;
 	}
 
-	private async readRelations() {
-		const file = this.file;
-		const text = file ? await this.app.vault.cachedRead(file) : '';
-		this.parsed = parseRelations(text, (k) => this.ontology.isRelationKey(k));
-		this.raw.clear();
-		this.fields.clear();
-		for (const r of this.parsed.relations) {
-			const source = this.resolve(r.source);
-			const list = this.raw.get(source) ?? [];
-			for (const t of r.targets) list.push({ source, key: r.key, target: this.resolve(t), line: r.line });
-			this.raw.set(source, list);
-			if (Object.keys(r.fields).length) this.fields.set(r.line, r.fields);
+	private forget(path: string) {
+		this.raw.delete(path);
+		this.problemsByPath.delete(path);
+		for (const k of [...this.fields.keys()]) if (k.startsWith(`${path}:`)) this.fields.delete(k);
+	}
+
+	private async readNote(file: TFile) {
+		this.forget(file.path);
+		const text = await this.app.vault.cachedRead(file);
+		const parsed = parseNoteRelations(text, (k) => this.ontology.isRelationKey(k), this.heading);
+		if (parsed.problems.length) this.problemsByPath.set(file.path, parsed.problems);
+		const list: RawEdge[] = [];
+		for (const r of parsed.relations) {
+			for (const t of r.targets) list.push({ source: file.path, key: r.key, target: this.resolve(t, file.path), line: r.line });
+			if (Object.keys(r.fields).length) this.fields.set(`${file.path}:${r.line}`, r.fields);
+		}
+		if (list.length) this.raw.set(file.path, list);
+	}
+
+	/** Re-read the queued notes soon (several events often arrive together). */
+	private schedule(path?: string) {
+		if (!this.ready) return;
+		if (path) this.pending.add(path);
+		if (this.timer) window.clearTimeout(this.timer);
+		this.timer = window.setTimeout(() => void this.flush(), 300);
+	}
+
+	private async flush() {
+		this.timer = null;
+		const paths = [...this.pending];
+		this.pending.clear();
+		for (const p of paths) {
+			const f = this.app.vault.getAbstractFileByPath(p);
+			if (f instanceof TFile && this.hasSection(f)) await this.readNote(f);
+			else this.forget(p);
 		}
 		this.cached = null;
 		this.trigger('updated');
 	}
 
-	/** Re-read the Relations file soon (several events often arrive together). */
-	private schedule() {
-		if (!this.ready) return;
-		if (this.timer) window.clearTimeout(this.timer);
-		this.timer = window.setTimeout(() => {
-			this.timer = null;
-			void this.readRelations();
-		}, 300);
-	}
-
 	onChanged(file: TFile) {
 		if (!this.ready || file.extension !== 'md') return;
-		if (file.path === this.path) this.schedule();
-		else if (this.readGender(file)) {
-			this.cached = null;
-			this.trigger('updated');
-		}
+		const genderChanged = this.readGender(file);
+		if (this.hasSection(file) || this.raw.has(file.path) || this.problemsByPath.has(file.path)) this.schedule(file.path);
+		else if (genderChanged) this.schedule();
 	}
 
-	/** A note was created, deleted or renamed: links in the Relations file may resolve differently. Obsidian rewrites the links itself. */
-	onFilesChanged(file: TAbstractFile, oldPath?: string) {
+	/** A note was created, deleted or renamed: links may resolve differently. Obsidian rewrites the links itself. */
+	onFilesChanged(path: string, oldPath?: string) {
 		if (!this.ready) return;
-		if (oldPath) this.genders.delete(oldPath);
-		this.genders.delete(file.path);
-		if (file instanceof TFile && file.extension === 'md' && this.app.vault.getAbstractFileByPath(file.path)) this.readGender(file);
-		this.schedule();
+		if (oldPath) {
+			this.genders.delete(oldPath);
+			this.forget(oldPath);
+		}
+		// Every note's links are re-resolved: a new note can satisfy an unresolved link.
+		for (const p of this.raw.keys()) this.pending.add(p);
+		this.schedule(path);
 	}
 
-	linkFor(target: string): string {
+	canWrite(path: string): boolean {
+		return !this.settings().noWriteFolders.some((p) => path.startsWith(p));
+	}
+
+	linkFor(target: string, from: string): string {
 		const f = this.app.vault.getAbstractFileByPath(target);
-		if (f instanceof TFile) return `[[${this.app.metadataCache.fileToLinktext(f, this.path, true)}]]`;
+		if (f instanceof TFile) return `[[${this.app.metadataCache.fileToLinktext(f, from, true)}]]`;
 		return `[[${target.replace(/^unresolved:/, '').replace(/\.md$/, '')}]]`;
 	}
 
-	private async ensureFile(): Promise<TFile> {
-		const existing = this.file;
-		if (existing) return existing;
-		const dir = this.path.includes('/') ? this.path.slice(0, this.path.lastIndexOf('/')) : '';
-		if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
-		return this.app.vault.create(this.path, NEW_FILE);
-	}
-
-	/** Write `key [[target]]` lines into the sections of their notes. */
-	private async writeItems(items: { path: string; key: string; target: string; fields?: Fields }[]) {
-		if (!items.length) return;
-		const file = await this.ensureFile();
-		await this.app.vault.process(file, (text) => {
-			for (const it of items) {
-				const item = formatRelation(it.key, [this.linkFor(it.target)], it.fields ?? {});
-				text = insertRelation(text, (lt) => this.resolve(lt) === it.path, this.linkFor(it.path), item);
+	/** Write `key [[target]]` lines into the Relations section of their notes. Returns notes it could not write. */
+	private async writeItems(items: { path: string; key: string; target: string; fields?: Fields }[]): Promise<string[]> {
+		const skipped: string[] = [];
+		const byPath = new Map<string, typeof items>();
+		for (const it of items) byPath.set(it.path, [...(byPath.get(it.path) ?? []), it]);
+		for (const [path, list] of byPath) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile) || !this.canWrite(path)) {
+				skipped.push(path);
+				continue;
 			}
-			return text;
-		});
+			await this.app.vault.process(file, (text) => {
+				for (const it of list) text = insertRelation(text, formatRelation(it.key, [this.linkFor(it.target, path)], it.fields ?? {}), this.heading);
+				return text;
+			});
+			this.pending.add(path);
+		}
+		this.schedule();
+		if (skipped.length) new Notice(`Relation Graph: not written (read-only folder or missing note): ${skipped.join(', ')}`);
+		return skipped;
 	}
 
-	/** Add "`target` is `source`'s `key`" under both notes. Returns false when it already exists. */
+	/** Add "`target` is `source`'s `key`" to both notes. Returns false when it already exists. */
 	async addRelation(source: TFile, key: string, target: TFile, fields: Fields = {}): Promise<boolean> {
 		const c = this.ontology.canonicalize({ source: source.path, key, target: target.path }, makeLookup(this.raw, this.genders));
 		if (!c || this.graph.edges.has(this.ontology.edgeId(c))) return false;
@@ -158,39 +183,46 @@ export class RelationIndex extends Events {
 		return true;
 	}
 
-	/** Write the missing side of every relation that is listed under one note only. */
+	/** Write the missing side of every relation that is listed in one note only. */
 	async writeMissing(): Promise<number> {
-		const m = this.graph.missing();
+		const m = this.graph.missing().filter((x) => this.canWrite(x.path));
 		await this.writeItems(m.map((x) => ({ path: x.path, key: x.key, target: x.target, fields: this.fieldsOf(x.edge) })));
 		return m.length;
 	}
 
-	/** Remove every line (or part of a line) that declares `edge`, in both notes' sections. */
+	/** Remove every line (or part of a line) that declares `edge`, in both notes. */
 	async removeEdge(edge: Edge) {
-		const file = this.file;
-		if (!file) return;
-		// Bottom-up so earlier line numbers stay valid when a line is dropped.
-		const lines = [...new Set(edge.declared.map((d) => d.line))].filter((l) => l >= 0).sort((a, b) => b - a);
+		const byPath = new Map<string, number[]>();
+		for (const d of edge.declared) if (d.line >= 0) byPath.set(d.source, [...(byPath.get(d.source) ?? []), d.line]);
 		const ends = new Set([edge.from, edge.to]);
-		await this.app.vault.process(file, (text) => {
-			for (const l of lines) text = removeRelation(text, l, (lt) => ends.has(this.resolve(lt)));
-			return text;
-		});
-		new Notice('Relation removed from the Relations file.');
+		for (const [path, lines] of byPath) {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile) || !this.canWrite(path)) continue;
+			// Bottom-up so earlier line numbers stay valid when a line is dropped.
+			const sorted = [...new Set(lines)].sort((a, b) => b - a);
+			await this.app.vault.process(file, (text) => {
+				for (const l of sorted) text = removeRelation(text, l, (lt) => ends.has(this.resolve(lt, path)));
+				return text;
+			});
+			this.pending.add(path);
+		}
+		this.schedule();
+		new Notice('Relation removed from both notes.');
 	}
 
 	/** Optional fields of an edge, from the first line that has any. */
 	fieldsOf(edge: Edge): Fields {
 		for (const d of edge.declared) {
-			const f = this.fields.get(d.line);
+			const f = this.fields.get(`${d.source}:${d.line}`);
 			if (f) return f;
 		}
 		return {};
 	}
 
-	/** Open the Relations file, optionally at a line. */
-	async open(line?: number) {
-		const file = await this.ensureFile();
+	/** Open a note, optionally at a line. */
+	async open(path: string, line?: number) {
+		const file = this.app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) return;
 		const leaf = this.app.workspace.getLeaf(false);
 		await leaf.openFile(file, line === undefined ? undefined : { eState: { line } });
 	}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PAIRS, DEFAULT_RULES } from '../src/core/defaults';
 import { RelationGraph } from '../src/core/graph';
 import { Ontology } from '../src/core/ontology';
-import { formatRelation, insertRelation, parseRelations, removeRelation } from '../src/core/relfile';
+import { formatRelation, insertRelation, parseNoteRelations, removeRelation } from '../src/core/relfile';
 import { Gender, RawEdge } from '../src/core/types';
 
 const ont = new Ontology(DEFAULT_PAIRS);
@@ -93,17 +93,17 @@ describe('missing sides', () => {
 	});
 });
 
-describe('Relations file', () => {
+describe('# Relations section', () => {
 	const isKey = (k: string) => ont.isRelationKey(k);
-	const text = [
+	const note = [
 		'---',
-		'tags: [Resource]',
+		'tags: [People]',
 		'---',
-		'# Relations',
-		'- intro bullet, ignored',
-		'- [[Old]] father [[Style]]',
+		'# Information',
 		'',
-		'## [[Tran Nhat Tan]]',
+		'- father [[Not]] in Information, ignored',
+		'',
+		'# Relations',
 		'',
 		'- father [[Dad]]',
 		'- owns [[Smartphone|iPhone 16 Pro]], [[Mac Mini]] (since:: 2024-09) (comment:: bought in Hanoi)',
@@ -113,41 +113,41 @@ describe('Relations file', () => {
 		'- spouse [[B]] (since:: last year)',
 		'- spouse [[B]] since forever',
 		'- [[A]] spouse [[B]]',
-		'',
-		'## Notes',
-		'- father [[Ignored]]',
-		'',
-		'## [[Dad|Bố]]',
-		'- children [[Tran Nhat Tan]]',
+		'## Sub heading stays in the section',
+		'- partner [[Bong]]',
 		'```',
 		'- father [[Y]]',
 		'```',
+		'',
+		'# Insights & Learning',
+		'- friends [[Ignored]]',
 	].join('\n');
 
-	it('reads sections, targets, aliases and fields', () => {
-		const r = parseRelations(text, isKey);
-		expect(r.relations.map((x) => [x.line, x.source, x.key, x.targets])).toEqual([
-			[9, 'Tran Nhat Tan', 'father', ['Dad']],
-			[10, 'Tran Nhat Tan', 'owns', ['Smartphone', 'Mac Mini']],
-			[13, 'Tran Nhat Tan', 'spouse', ['B']],
-			[14, 'Tran Nhat Tan', 'spouse', ['B']],
-			[22, 'Dad', 'children', ['Tran Nhat Tan']],
+	it('reads only the Relations section, with aliases and fields', () => {
+		const r = parseNoteRelations(note, isKey);
+		expect(r.relations.map((x) => [x.line, x.key, x.targets])).toEqual([
+			[9, 'father', ['Dad']],
+			[10, 'owns', ['Smartphone', 'Mac Mini']],
+			[13, 'spouse', ['B']],
+			[14, 'spouse', ['B']],
+			[18, 'partner', ['Bong']],
 		]);
 		expect(r.relations[1]!.fields).toEqual({ since: '2024-09', comment: 'bought in Hanoi' });
 	});
 
 	it('reports broken lines with a reason', () => {
-		const r = parseRelations(text, isKey);
-		const byLine = Object.fromEntries(r.problems.map((p) => [p.line, p.message]));
-		expect(byLine[5]).toContain('## [[Note]] heading');
+		const byLine = Object.fromEntries(parseNoteRelations(note, isKey).problems.map((p) => [p.line, p.message]));
 		expect(byLine[11]).toContain('Unknown relation type "boss"');
 		expect(byLine[12]).toContain('No target note');
 		expect(byLine[13]).toContain('Unknown field "when"');
 		expect(byLine[14]).toContain('since must be');
 		expect(byLine[15]).toContain('Unexpected text "since forever"');
 		expect(byLine[16]).toContain('Start the line with the relation type');
-		expect(Object.keys(byLine).map(Number)).not.toContain(4);
-		expect(Object.keys(byLine).map(Number)).not.toContain(19);
+		expect(Object.keys(byLine).map(Number).sort((a, b) => a - b)).toEqual([11, 12, 13, 14, 15, 16]);
+	});
+
+	it('ignores notes without the section', () => {
+		expect(parseNoteRelations('# Information\n- father [[Dad]]', isKey).relations).toEqual([]);
 	});
 
 	it('formats fields at the end', () => {
@@ -155,17 +155,16 @@ describe('Relations file', () => {
 			.toBe('- employer [[GeneStory]] (since:: 2024) (comment:: R&D team)');
 	});
 
-	it('appends to the section of the note', () => {
-		const out = insertRelation(text, (lt) => lt === 'Dad', '[[Dad]]', '- spouse [[Mom]]').split('\n');
-		expect(out[23]).toBe('- spouse [[Mom]]');
+	it('appends after the last relation', () => {
+		const out = insertRelation(note, '- spouse [[Mom]]').split('\n');
+		expect(out[19]).toBe('- spouse [[Mom]]');
 	});
 
-	it('creates a missing section in alphabetical order', () => {
-		const base = '# Relations\n\n## [[Bong]]\n- partner [[Tan]]\n\n## [[Tan]]\n- partner [[Bong]]\n';
-		const out = insertRelation(base, (lt) => lt === 'Dad', '[[Dad]]', '- children [[Tan]]');
-		expect(out).toBe('# Relations\n\n## [[Bong]]\n- partner [[Tan]]\n\n## [[Dad]]\n\n- children [[Tan]]\n\n## [[Tan]]\n- partner [[Bong]]\n');
-		const end = insertRelation(base, (lt) => lt === 'Zed', '[[Zed]]', '- friends [[Tan]]');
-		expect(end.endsWith('## [[Zed]]\n\n- friends [[Tan]]\n')).toBe(true);
+	it('creates the section before Insights & Learning, or at the end', () => {
+		const a = insertRelation('---\ntags: [People]\n---\n# Information\n\n- x\n\n# Insights & Learning\n', '- father [[Dad]]');
+		expect(a).toBe('---\ntags: [People]\n---\n# Information\n\n- x\n\n# Relations\n\n- father [[Dad]]\n\n# Insights & Learning\n');
+		const b = insertRelation('# Information\n\n- x\n', '- father [[Dad]]');
+		expect(b).toBe('# Information\n\n- x\n\n# Relations\n\n- father [[Dad]]\n');
 	});
 
 	it('removes one target or the whole line, keeping fields', () => {

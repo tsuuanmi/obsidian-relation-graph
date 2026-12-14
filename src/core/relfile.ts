@@ -1,20 +1,17 @@
 /**
- * The Relations file: one section per note, one relation per list item.
+ * Relations live in each note, under a `# Relations` heading:
  *
- *   ## [[Tran Nhat Tan]]
+ *   # Relations
+ *
  *   - father [[Dad]]
  *   - employer [[GeneStory]] (since:: 2024-03)
  *   - owns [[Smartphone]], [[Mac Mini]]
  *
- *   ## [[Dad]]
- *   - children [[Tran Minh Quang]], [[Tran Nhat Tan]]
- *
- * Read an item as "<section note>'s <key> is <each linked note>". A
- * relation is listed in the sections of both notes, each with its own key
- * (`father` in the child, `children` in the parent); the plugin writes the
- * other side when you add a relation and reports a side that is missing.
- * Fields use the Dataview inline syntax `(name:: value)` and apply to every
- * target on the line.
+ * Read an item as "<this note>'s <key> is <each linked note>". A relation is
+ * listed in both notes, each with its own key (`father` in the child,
+ * `children` in the parent); the plugin writes the other side when you add a
+ * relation and reports a side that is missing. Fields use the Dataview inline
+ * syntax `(name:: value)` and apply to every target on the line.
  */
 
 export const FIELDS = ['since', 'until', 'comment'] as const;
@@ -46,22 +43,13 @@ export interface ParseResult {
 const LINK = /\[\[([^\]]+?)\]\]/g;
 const FIELD = /\(\s*([A-Za-z][\w-]*)\s*::\s*([^)]*)\)/g;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const NOTE_HEADING = /^\[\[([^\]]+?)\]\]$/;
 const ITEM = /^\s*[-*+]\s+(.*)$/;
 const DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 
 /** Link text of a wikilink body: `Smartphone|iPhone` -> `Smartphone`, `A#h` -> `A`. */
 export const linkTarget = (body: string) => body.split('|')[0]!.split('#')[0]!.trim();
 
-/** The note a heading line names (`## [[Note]]`), or null for any other heading, or undefined when the line is not a heading. */
-export function headingNote(raw: string): string | null | undefined {
-	const h = HEADING.exec(raw);
-	if (!h) return undefined;
-	const m = NOTE_HEADING.exec(h[2]!);
-	return m ? linkTarget(m[1]!) : null;
-}
-
-/** Read one list item inside the section of `source`. */
+/** Read one list item of the Relations section of `source`. */
 export function parseItem(source: string, content: string, line: number, raw: string, isKey: (k: string) => boolean): { relation?: RelationLine; problems: LineProblem[] } {
 	const problems: LineProblem[] = [];
 	const bad = (message: string) => problems.push({ line, message, text: raw.trim() });
@@ -94,83 +82,100 @@ export function parseItem(source: string, content: string, line: number, raw: st
 	return fatal ? { problems } : { relation: { line, source, key, targets, fields }, problems };
 }
 
-export function parseRelations(text: string, isKey: (k: string) => boolean): ParseResult {
-	const relations: RelationLine[] = [];
-	const problems: LineProblem[] = [];
-	let fence = false;
-	let frontmatter = false;
-	let section: string | null = null;
-	text.split('\n').forEach((raw, line) => {
-		if (line === 0 && raw.trim() === '---') { frontmatter = true; return; }
-		if (frontmatter) { if (raw.trim() === '---') frontmatter = false; return; }
-		if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; return; }
-		if (fence) return;
-		const h = headingNote(raw);
-		if (h !== undefined) { section = h; return; }
-		const m = ITEM.exec(raw);
-		if (!m) return;
-		if (section === null) {
-			if (/^\[\[[^\]]+\]\]\s+[A-Za-z][\w-]*\s+.*\[\[/.test(m[1]!)) {
-				problems.push({ line, message: 'Relations go under a ## [[Note]] heading', text: raw.trim() });
-			}
-			return;
-		}
-		const r = parseItem(section, m[1]!.trim(), line, raw, isKey);
-		problems.push(...r.problems);
-		if (r.relation) relations.push(r.relation);
-	});
-	return { relations, problems };
-}
-
 export function formatRelation(key: string, targets: string[], fields: Fields = {}): string {
 	const f = FIELDS.filter((k) => fields[k]).map((k) => ` (${k}:: ${fields[k]!.replace(/[()]/g, '')})`).join('');
 	return `- ${key} ${targets.join(', ')}${f}`;
 }
 
-/**
- * Add `item` to the section of a note. `isSection` tells whether a heading's
- * link text is that note. A missing section is created as `## <link>`, in
- * alphabetical order among the note sections.
- */
-export function insertRelation(text: string, isSection: (linktext: string) => boolean, link: string, item: string): string {
-	const lines = text.split('\n');
+const isHeading = (raw: string, name: string) => {
+	const h = HEADING.exec(raw);
+	return !!h && h[1] === '#' && h[2]!.toLowerCase() === name.toLowerCase();
+};
+
+/** Line range of the `# <heading>` section: [start = heading line, end = next top-level heading or EOF). */
+export function findSection(lines: string[], heading: string): { start: number; end: number } | null {
+	let fence = false;
 	let start = -1;
-	lines.forEach((l, i) => {
-		if (start >= 0) return;
-		const h = headingNote(l);
-		if (h && isSection(h)) start = i;
-	});
-	if (start < 0) {
-		const name = linkTarget(link.replace(/^\[\[|\]\]$/g, '')).toLowerCase();
-		let at = lines.length;
-		for (let i = 0; i < lines.length; i++) {
-			const h = headingNote(lines[i]!);
-			if (h && h.toLowerCase().localeCompare(name) > 0) { at = i; break; }
+	for (let i = 0; i < lines.length; i++) {
+		const raw = lines[i]!;
+		if (i === 0 && raw.trim() === '---') {
+			const close = lines.findIndex((l, j) => j > 0 && l.trim() === '---');
+			if (close > 0) { i = close; continue; }
 		}
-		const block = [`## ${link}`, '', item, ''];
-		if (at === lines.length) {
+		if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; continue; }
+		if (fence) continue;
+		const h = HEADING.exec(raw);
+		if (!h) continue;
+		if (start >= 0 && h[1] === '#') return { start, end: i };
+		if (start < 0 && isHeading(raw, heading)) start = i;
+	}
+	return start >= 0 ? { start, end: lines.length } : null;
+}
+
+/** Relations of one note, from its `# <heading>` section. `source` is filled in by the caller. */
+export function parseNoteRelations(text: string, isKey: (k: string) => boolean, heading = 'Relations'): ParseResult {
+	const relations: RelationLine[] = [];
+	const problems: LineProblem[] = [];
+	const lines = text.split('\n');
+	const sec = findSection(lines, heading);
+	if (!sec) return { relations, problems };
+	let fence = false;
+	for (let line = sec.start + 1; line < sec.end; line++) {
+		const raw = lines[line]!;
+		if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; continue; }
+		if (fence || HEADING.test(raw)) continue;
+		const m = ITEM.exec(raw);
+		if (!m) continue;
+		const r = parseItem('', m[1]!.trim(), line, raw, isKey);
+		problems.push(...r.problems);
+		if (r.relation) relations.push(r.relation);
+	}
+	return { relations, problems };
+}
+
+/** Top-level headings the Relations section is placed before, when a note has none yet. */
+const PLACE_BEFORE = ['insights & learning', 'reflection', 'gratitude'];
+
+/**
+ * Add `item` to the note's `# <heading>` section. A missing section is created
+ * before `# Insights & Learning` / `# Reflection` / `# Gratitude`, or at the end.
+ */
+export function insertRelation(text: string, item: string, heading = 'Relations'): string {
+	const lines = text.split('\n');
+	const sec = findSection(lines, heading);
+	if (!sec) {
+		let at = -1;
+		let fence = false;
+		let fm = lines[0]?.trim() === '---';
+		for (let i = 0; i < lines.length; i++) {
+			const raw = lines[i]!;
+			if (fm) { if (i > 0 && raw.trim() === '---') fm = false; continue; }
+			if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; continue; }
+			if (fence) continue;
+			const h = HEADING.exec(raw);
+			if (h && h[1] === '#' && PLACE_BEFORE.includes(h[2]!.toLowerCase())) { at = i; break; }
+		}
+		const block = [`# ${heading}`, '', item, ''];
+		if (at < 0) {
 			while (lines.length && lines[lines.length - 1]!.trim() === '') lines.pop();
 			lines.push('', ...block);
 		} else {
+			if (at > 0 && lines[at - 1]!.trim() !== '') block.unshift('');
 			lines.splice(at, 0, ...block);
 		}
 		return lines.join('\n');
 	}
-	let end = lines.length;
-	for (let i = start + 1; i < lines.length; i++) {
-		if (headingNote(lines[i]!) !== undefined) { end = i; break; }
-	}
 	let last = -1;
 	let fence = false;
-	for (let i = start + 1; i < end; i++) {
+	for (let i = sec.start + 1; i < sec.end; i++) {
 		if (/^\s*(```|~~~)/.test(lines[i]!)) fence = !fence;
 		else if (!fence && ITEM.test(lines[i]!)) last = i;
 	}
 	if (last >= 0) {
 		lines.splice(last + 1, 0, item);
 	} else {
-		lines.splice(start + 1, 0, '', item);
-		if (lines[start + 3] !== undefined && lines[start + 3]!.trim() !== '') lines.splice(start + 3, 0, '');
+		lines.splice(sec.start + 1, 0, '', item);
+		if (lines[sec.start + 3] !== undefined && lines[sec.start + 3]!.trim() !== '') lines.splice(sec.start + 3, 0, '');
 	}
 	return lines.join('\n');
 }

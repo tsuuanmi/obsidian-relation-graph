@@ -42,7 +42,6 @@ export class RelationPanelView extends ItemView {
 		const actions = head.createDiv({ cls: 'relation-graph-actions' });
 		actions.createEl('button', { text: 'Add relation' }).onclick = () => this.plugin.openAddRelation(file);
 		actions.createEl('button', { text: 'Graph' }).onclick = () => void this.plugin.openGraph(file.path);
-		actions.createEl('button', { text: 'Relations file' }).onclick = () => void this.plugin.index.open();
 
 		const g = this.plugin.index.graph;
 		const hidden = this.plugin.settings.hiddenFolders;
@@ -89,8 +88,8 @@ export class RelationPanelView extends ItemView {
 				const meta = [when, f.comment].filter(Boolean).join(' · ');
 				if (meta) li.createDiv({ text: meta, cls: 'relation-graph-muted relation-graph-meta' });
 				const tools = li.createSpan({ cls: 'relation-graph-item-tools' });
-				const show = tools.createEl('a', { text: 'edit', cls: 'relation-graph-tool', attr: { 'aria-label': 'Show this line in the Relations file' } });
-				show.onclick = (ev) => { ev.preventDefault(); void index.open(edge.declared.find((d) => d.source === this.file?.path)?.line ?? edge.declared[0]?.line); };
+				const show = tools.createEl('a', { text: 'edit', cls: 'relation-graph-tool', attr: { 'aria-label': 'Show this line in the note' } });
+				show.onclick = (ev) => { ev.preventDefault(); const d = edge.declared.find((x) => x.source === this.file?.path) ?? edge.declared[0]; if (d) void index.open(d.source, d.line); };
 				const del = tools.createEl('a', { text: '×', cls: 'relation-graph-tool', attr: { 'aria-label': 'Remove this relation' } });
 				del.onclick = (ev) => { ev.preventDefault(); void index.removeEdge(edge); };
 			}

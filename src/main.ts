@@ -23,9 +23,9 @@ export default class RelationGraphPlugin extends Plugin {
 			if (this.app.metadataCache.resolvedLinks && Object.keys(this.app.metadataCache.resolvedLinks).length) start();
 			else this.registerEvent(this.app.metadataCache.on('resolved', () => { if (!this.index.ready) start(); }));
 			this.registerEvent(this.app.metadataCache.on('changed', (file) => this.index.onChanged(file)));
-			this.registerEvent(this.app.vault.on('create', (f) => this.index.onFilesChanged(f)));
-			this.registerEvent(this.app.vault.on('delete', (f) => this.index.onFilesChanged(f)));
-			this.registerEvent(this.app.vault.on('rename', (f, old) => this.index.onFilesChanged(f, old)));
+			this.registerEvent(this.app.vault.on('create', (f) => this.index.onFilesChanged(f.path)));
+			this.registerEvent(this.app.vault.on('delete', (f) => this.index.onFilesChanged(f.path, f.path)));
+			this.registerEvent(this.app.vault.on('rename', (f, old) => this.index.onFilesChanged(f.path, old)));
 		});
 
 		this.registerEditorExtension(relationLint(this.index));
@@ -44,11 +44,10 @@ export default class RelationGraphPlugin extends Plugin {
 				return true;
 			},
 		});
-		this.addCommand({ id: 'open-relations-file', name: 'Open Relations file', callback: () => void this.index.open() });
 		this.addCommand({
 			id: 'check-vault',
 			name: 'Check relations',
-			callback: () => new CheckModal(this.app, this.index, (line) => void this.index.open(line)).open(),
+			callback: () => new CheckModal(this.app, this.index).open(),
 		});
 
 		this.addSettingTab(new RelationGraphSettingTab(this.app, this));
@@ -97,9 +96,9 @@ export default class RelationGraphPlugin extends Plugin {
 			// v3+ keeps relations in one file; drop the old frontmatter-sync options.
 			const old = this.settings as unknown as Record<string, unknown>;
 			delete old.autoSync;
-			delete old.noWriteFolders;
-			// v4 briefly used relations.json; v5 is back to a Markdown file.
-			if (typeof old.relationsFile === 'string' && old.relationsFile.endsWith('.json')) this.settings.relationsFile = DEFAULT_SETTINGS.relationsFile;
+			// v6 keeps relations in each note's # Relations section; the central file setting is gone.
+			delete old.relationsFile;
+			this.settings.noWriteFolders = DEFAULT_SETTINGS.noWriteFolders;
 			this.settings.version = DEFAULT_SETTINGS.version;
 			await this.saveData(this.settings);
 		}
