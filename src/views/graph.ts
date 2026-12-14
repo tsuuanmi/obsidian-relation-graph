@@ -55,7 +55,26 @@ export class RelationGraphView extends ItemView {
 	}
 
 	onResize() {
-		this.cy?.resize();
+		const cy = this.cy;
+		if (!cy || !this.canvasEl.clientWidth || !this.canvasEl.clientHeight) return;
+		cy.resize();
+		// A view drawn while hidden (zero size) was laid out on a point; redo it now.
+		if (this.needsLayout) this.runLayout();
+		else cy.fit(undefined, 40);
+	}
+
+	private needsLayout = false;
+
+	private runLayout() {
+		const cy = this.cy;
+		if (!cy) return;
+		if (!this.canvasEl.clientWidth || !this.canvasEl.clientHeight) {
+			this.needsLayout = true;
+			return;
+		}
+		this.needsLayout = false;
+		cy.resize();
+		cy.layout(this.layout()).run();
 	}
 
 	private toolbar() {
@@ -85,7 +104,7 @@ export class RelationGraphView extends ItemView {
 				this.draw();
 			};
 		}
-		t.createEl('button', { text: 'Vừa khung' }).onclick = () => this.cy?.fit(undefined, 30);
+		t.createEl('button', { text: 'Sắp xếp lại' }).onclick = () => this.runLayout();
 	}
 
 	private check(el: HTMLElement, label: string, value: boolean, onChange: (v: boolean) => void | Promise<void>) {
@@ -221,9 +240,7 @@ export class RelationGraphView extends ItemView {
 		this.cy = cy;
 		// The container may get its size only after this frame; lay out again once it has.
 		window.requestAnimationFrame(() => {
-			if (this.cy !== cy) return;
-			cy.resize();
-			cy.layout(this.layout()).run();
+			if (this.cy === cy) this.runLayout();
 		});
 	}
 
