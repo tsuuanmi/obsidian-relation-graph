@@ -52,7 +52,7 @@ Manual install: download `main.js`, `manifest.json` and `styles.css` from the la
 
 ## Release
 
-Bump the version (`npm version patch`, which also updates `manifest.json` and `versions.json`), push the commit, then push a tag equal to the version without a `v` (`git push origin 0.1.1`). The Release workflow tests, builds and publishes the three files.
+Bump the version (`npm version patch`, which also updates `manifest.json` and `versions.json`), push the commit, then push a tag equal to the version without a `v` (`git push origin 0.1.1`), or on github.com use Releases → Draft a new release with a new tag `0.1.1`. The Release workflow tests, builds and attaches the three files.
 
 ## Develop
 
