@@ -21,3 +21,5 @@
 .relation-graph-tool { color: var(--text-faint); font-size: var(--font-ui-smaller); margin-left: 4px; cursor: pointer; text-decoration: none; }
 .relation-graph-tool:hover { color: var(--text-accent); }
 .relation-graph-meta { margin-left: 2px; }
+.relation-graph-bad-line { background: rgba(var(--color-red-rgb), 0.12); text-decoration: underline wavy rgba(var(--color-red-rgb), 0.7); text-underline-offset: 3px; }
+.relation-graph-bad-line::after { content: "  ⚠ " attr(data-rg-problem); color: var(--text-error); font-size: var(--font-ui-smaller); text-decoration: none; display: inline-block; }

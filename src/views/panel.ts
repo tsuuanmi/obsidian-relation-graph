@@ -43,7 +43,7 @@ export class RelationPanelView extends ItemView {
 		const actions = head.createDiv({ cls: 'relation-graph-actions' });
 		actions.createEl('button', { text: 'Add relation' }).onclick = () => this.plugin.openAddRelation(file);
 		actions.createEl('button', { text: 'Graph' }).onclick = () => void this.plugin.openGraph(file.path);
-		actions.createEl('button', { text: 'JSON' }).onclick = () => this.plugin.index.openFile();
+		actions.createEl('button', { text: 'Relations file' }).onclick = () => void this.plugin.index.open();
 
 		const g = this.plugin.index.graph;
 		const hidden = this.plugin.settings.hiddenFolders;
@@ -86,11 +86,13 @@ export class RelationPanelView extends ItemView {
 				else if (v.backLabel) li.createSpan({ text: ` · this note is the ${v.backLabel.toLowerCase()}`, cls: 'relation-graph-muted' });
 				const edge = v.derived ? undefined : index.graph.edges.get(v.edgeId);
 				if (!edge) continue;
-				const stored = index.entry(edge);
-				const when = [stored?.since, stored?.until].some(Boolean) ? `${stored?.since ?? '…'}–${stored?.until ?? ''}` : '';
-				const meta = [when, stored?.comment].filter(Boolean).join(' · ');
+				const f = index.fieldsOf(edge);
+				const when = f.since || f.until ? `${f.since ?? '…'}–${f.until ?? ''}` : '';
+				const meta = [when, f.comment].filter(Boolean).join(' · ');
 				if (meta) li.createDiv({ text: meta, cls: 'relation-graph-muted relation-graph-meta' });
 				const tools = li.createSpan({ cls: 'relation-graph-item-tools' });
+				const show = tools.createEl('a', { text: 'edit', cls: 'relation-graph-tool', attr: { 'aria-label': 'Show this line in the Relations file' } });
+				show.onclick = (ev) => { ev.preventDefault(); void index.open(edge.declared[0]); };
 				const del = tools.createEl('a', { text: '×', cls: 'relation-graph-tool', attr: { 'aria-label': 'Remove this relation' } });
 				del.onclick = (ev) => { ev.preventDefault(); void index.removeEdge(edge); };
 			}

@@ -1,4 +1,5 @@
 import { Notice, Plugin, TFile, WorkspaceLeaf } from 'obsidian';
+import { relationLint } from './editor';
 import { RelationIndex } from './index';
 import { CheckModal, KeyModal, NoteModal } from './modals';
 import { DEFAULT_SETTINGS, RelationGraphSettings, RelationGraphSettingTab } from './settings';
@@ -22,11 +23,12 @@ export default class RelationGraphPlugin extends Plugin {
 			if (this.app.metadataCache.resolvedLinks && Object.keys(this.app.metadataCache.resolvedLinks).length) start();
 			else this.registerEvent(this.app.metadataCache.on('resolved', () => { if (!this.index.ready) start(); }));
 			this.registerEvent(this.app.metadataCache.on('changed', (file) => this.index.onChanged(file)));
-			this.registerEvent(this.app.vault.on('modify', (f) => this.index.onModified(f)));
-			this.registerEvent(this.app.vault.on('create', (f) => this.index.onCreatedOrDeleted(f)));
-			this.registerEvent(this.app.vault.on('delete', (f) => this.index.onCreatedOrDeleted(f)));
-			this.registerEvent(this.app.vault.on('rename', (f, old) => void this.index.onRenamed(f, old)));
+			this.registerEvent(this.app.vault.on('create', (f) => this.index.onFilesChanged(f)));
+			this.registerEvent(this.app.vault.on('delete', (f) => this.index.onFilesChanged(f)));
+			this.registerEvent(this.app.vault.on('rename', (f, old) => this.index.onFilesChanged(f, old)));
 		});
+
+		this.registerEditorExtension(relationLint(this.index));
 
 		this.addRibbonIcon('waypoints', 'Relation graph', () => void this.openGraph());
 
@@ -42,11 +44,11 @@ export default class RelationGraphPlugin extends Plugin {
 				return true;
 			},
 		});
-		this.addCommand({ id: 'open-relations-file', name: 'Open relations.json in default app', callback: () => this.index.openFile() });
+		this.addCommand({ id: 'open-relations-file', name: 'Open Relations file', callback: () => void this.index.open() });
 		this.addCommand({
 			id: 'check-vault',
 			name: 'Check relations',
-			callback: () => new CheckModal(this.app, this.index).open(),
+			callback: () => new CheckModal(this.app, this.index, (line) => void this.index.open(line)).open(),
 		});
 
 		this.addSettingTab(new RelationGraphSettingTab(this.app, this));
@@ -96,8 +98,8 @@ export default class RelationGraphPlugin extends Plugin {
 			const old = this.settings as unknown as Record<string, unknown>;
 			delete old.autoSync;
 			delete old.noWriteFolders;
-			// v4 moved from Relations.md to relations.json.
-			if (typeof old.relationsFile === 'string' && old.relationsFile.endsWith('.md')) this.settings.relationsFile = DEFAULT_SETTINGS.relationsFile;
+			// v4 briefly used relations.json; v5 is back to a Markdown file.
+			if (typeof old.relationsFile === 'string' && old.relationsFile.endsWith('.json')) this.settings.relationsFile = DEFAULT_SETTINGS.relationsFile;
 			this.settings.version = DEFAULT_SETTINGS.version;
 			await this.saveData(this.settings);
 		}

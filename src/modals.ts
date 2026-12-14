@@ -30,9 +30,9 @@ export class NoteModal extends FuzzySuggestModal<TFile> {
 	onChooseItem(f: TFile) { this.onPick(f); }
 }
 
-/** Report on relations.json: counts, invalid entries, conflicts, duplicates, missing notes. */
+/** Report on the Relations file: counts, unreadable lines, conflicts, duplicates, missing notes. */
 export class CheckModal extends Modal {
-	constructor(app: App, private index: RelationIndex) {
+	constructor(app: App, private index: RelationIndex, private openAt: (line?: number) => void) {
 		super(app);
 	}
 	onOpen() {
@@ -41,26 +41,31 @@ export class CheckModal extends Modal {
 		this.setTitle('Relation graph: check relations');
 		const conflicts = g.conflicts();
 		const dupes = g.duplicates();
-		const problems = this.index.store.problems;
+		const problems = this.index.parsed.problems;
 		const unresolved = [...g.edges.values()].filter((e) => isUnresolved(e.from) || isUnresolved(e.to));
-		el.createEl('p', { text: `${this.index.path}: ${g.edges.size} relations · ${problems.length} invalid entries · ${conflicts.length} conflicts · ${dupes.length} stored twice · ${unresolved.length} pointing to missing notes` });
+		el.createEl('p', { text: `${this.index.path}: ${g.edges.size} relations · ${problems.length} line problems · ${conflicts.length} conflicts · ${dupes.length} written twice · ${unresolved.length} pointing to missing notes` });
 
-		const list = (title: string, items: string[]) => {
+		const list = (title: string, items: { text: string; line?: number }[]) => {
 			if (!items.length) return;
 			el.createEl('h5', { text: title });
 			const ul = el.createEl('ul', { cls: 'relation-graph-report' });
-			for (const t of items.slice(0, 200)) ul.createEl('li', { text: t });
+			for (const t of items.slice(0, 200)) {
+				const li = ul.createEl('li', { text: t.text });
+				if (t.line !== undefined && t.line >= 0) {
+					const a = li.createEl('a', { text: ` (line ${t.line + 1})`, cls: 'relation-graph-tool' });
+					a.onclick = (ev) => { ev.preventDefault(); this.openAt(t.line); this.close(); };
+				}
+			}
 			if (items.length > 200) el.createEl('p', { text: `… and ${items.length - 200} more` });
 		};
 		const name = (p: string) => (isUnresolved(p) ? p.slice(UNRESOLVED.length) : basename(p));
-		const at = (i: number | undefined) => (i === undefined || i < 0 ? '' : ` (edges[${i}])`);
-		list('Invalid entries (skipped)', problems.map((p) => `${p.index < 0 ? 'File' : `edges[${p.index}]`}: ${p.message}`));
-		list('Conflicts (one-only relation with several notes)', conflicts.map((c) => `${name(c.path)}: ${c.key} = ${c.targets.map(name).join(', ')}`));
-		list('Stored more than once', dupes.map((e) => `${name(e.from)} ${e.pair.key} ${name(e.to)}${at(e.declared[1])}`));
-		list('Pointing to missing notes', unresolved.map((e) => `${name(e.from)} ${e.pair.key} ${name(e.to)}${at(e.declared[0])}`));
+		list('Line problems', problems.map((p) => ({ text: `${p.message}: ${p.text}`, line: p.line })));
+		list('Conflicts (one-only relation with several notes)', conflicts.map((c) => ({ text: `${name(c.path)}: ${c.key} = ${c.targets.map(name).join(', ')}` })));
+		list('Written more than once', dupes.map((e) => ({ text: `${name(e.from)} ${e.pair.key} ${name(e.to)}`, line: e.declared[1] })));
+		list('Pointing to missing notes', unresolved.map((e) => ({ text: `${name(e.from)} ${e.pair.key} ${name(e.to)}`, line: e.declared[0] })));
 
 		new Setting(el)
-			.addButton((b) => b.setButtonText('Open relations.json').setCta().onClick(() => { this.index.openFile(); this.close(); }))
+			.addButton((b) => b.setButtonText('Open Relations file').setCta().onClick(() => { this.openAt(); this.close(); }))
 			.addButton((b) => b.setButtonText('Close').onClick(() => this.close()));
 	}
 	onClose() { this.contentEl.empty(); }

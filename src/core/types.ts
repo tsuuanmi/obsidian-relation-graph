@@ -34,15 +34,15 @@ export interface InferenceRule {
 	group?: string;
 }
 
-/** One edge as written in relations.json (`from` = source, `type` = key, `to` = target). */
+/** One `[[source]] key [[target]]` as written in the Relations file. */
 export interface RawEdge {
 	/** Resolved file path, or `unresolved:<linktext>`. */
 	source: string;
 	key: string;
 	/** Resolved file path, or `unresolved:<linktext>`. */
 	target: string;
-	/** Index in the `edges` array of relations.json. */
-	index?: number;
+	/** 0-based line in the Relations file. */
+	line?: number;
 }
 
 /** One relation between two notes, however many sides declare it. */
@@ -53,7 +53,7 @@ export interface Edge {
 	from: string;
 	/** The note that holds `pair.inverse`. */
 	to: string;
-	/** Indices in relations.json that declare this edge (more than one = written twice). */
+	/** Lines of the Relations file that declare this edge (more than one = written twice). */
 	declared: number[];
 }
 
