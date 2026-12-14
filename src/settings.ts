@@ -16,6 +16,8 @@ export interface RelationGraphSettings {
 	graphDepth: number;
 	collapseAbove: number;
 	layout: 'cose' | 'breadthfirst' | 'concentric';
+	/** Bumped when the default pairs change; older saved pairs are replaced. */
+	version: number;
 }
 
 export const DEFAULT_SETTINGS: RelationGraphSettings = {
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: RelationGraphSettings = {
 	graphDepth: 1,
 	collapseAbove: 8,
 	layout: 'concentric',
+	version: 2,
 };
 
 export class RelationGraphSettingTab extends PluginSettingTab {
@@ -41,39 +44,39 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 		containerEl.empty();
 
 		new Setting(containerEl)
-			.setName('Tự ghi chiều ngược')
-			.setDesc('Khi một note thêm hoặc xoá quan hệ, tự sửa frontmatter của note bên kia (chỉ với các cặp có writeInverse). Nên chạy lệnh "Kiểm tra toàn vault" trước khi bật.')
+			.setName('Write inverses automatically')
+			.setDesc('When a note adds or removes a relation, update the other note too (pairs with writeInverse only). Run "Check vault" before turning this on.')
 			.addToggle((t) => t.setValue(s.autoSync).onChange(async (v) => {
 				s.autoSync = v;
 				await this.plugin.saveSettings();
 			}));
 
 		new Setting(containerEl)
-			.setName('Không ghi vào các thư mục')
-			.setDesc('Mỗi dòng một tiền tố đường dẫn. Plugin vẫn đọc các note này, chỉ không sửa chúng.')
+			.setName('Read-only folders')
+			.setDesc('One path prefix per line. Notes here are read but never changed.')
 			.addTextArea((t) => t.setValue(s.noWriteFolders.join('\n')).onChange(async (v) => {
 				s.noWriteFolders = lines(v);
 				await this.plugin.saveSettings();
 			}));
 
 		new Setting(containerEl)
-			.setName('Ẩn khỏi graph và panel')
-			.setDesc('Mỗi dòng một tiền tố đường dẫn, ví dụ Archives/.')
+			.setName('Hidden folders')
+			.setDesc('One path prefix per line, e.g. Archives/. Hidden from the graph and the panel.')
 			.addTextArea((t) => t.setValue(s.hiddenFolders.join('\n')).onChange(async (v) => {
 				s.hiddenFolders = lines(v);
 				await this.plugin.saveSettings(true);
 			}));
 
 		new Setting(containerEl)
-			.setName('Hiện quan hệ suy ra')
+			.setName('Show inferred relations')
 			.addToggle((t) => t.setValue(s.showDerived).onChange(async (v) => {
 				s.showDerived = v;
 				await this.plugin.saveSettings(true);
 			}));
 
 		new Setting(containerEl)
-			.setName('Gom cạnh khi nhiều hơn')
-			.setDesc('Một note có nhiều hơn số này cạnh cùng loại thì gom thành một node "+N", bấm để bung ra.')
+			.setName('Collapse edges above')
+			.setDesc('More edges of one type than this are grouped into a "+N" node; click it to expand.')
 			.addText((t) => t.setValue(String(s.collapseAbove)).onChange(async (v) => {
 				const n = Number(v);
 				if (Number.isFinite(n) && n > 0) {
@@ -82,26 +85,26 @@ export class RelationGraphSettingTab extends PluginSettingTab {
 				}
 			}));
 
-		jsonSetting(containerEl, 'Các cặp quan hệ (JSON)',
-			'key = vai trò của note đích với note này. inverse = key ghi ở note kia. writeInverse=false: chỉ tính khi hiển thị. gender: giới tính của note mà key trỏ tới (dùng để chọn father/mother).',
+		jsonSetting(containerEl, 'Relation pairs (JSON)',
+			'key = the target note\'s role for this note. inverse = the key written in the other note. writeInverse=false: computed for display only. gender: gender of the note the key points to (picks father or mother).',
 			s.pairs, async (v) => {
-				if (!Array.isArray(v) || !v.every(isPair)) throw new Error('Mỗi phần tử cần key, inverse, label, inverseLabel, group, writeInverse');
+				if (!Array.isArray(v) || !v.every(isPair)) throw new Error('Each item needs key, inverse, label, inverseLabel, group, writeInverse');
 				s.pairs = v as RelationPair[];
 				await this.plugin.saveSettings(true);
 			});
 
-		jsonSetting(containerEl, 'Quy tắc suy ra (JSON)',
-			'path: [key1, key2] nhìn từ note trung tâm. Ví dụ ["owns", "ecosystem"] → "Dùng hệ sinh thái".',
+		jsonSetting(containerEl, 'Inference rules (JSON)',
+			'path: [key1, key2] seen from the centre note, e.g. ["owns", "ecosystem"] → "Uses ecosystem".',
 			s.rules, async (v) => {
-				if (!Array.isArray(v)) throw new Error('Cần một mảng');
+				if (!Array.isArray(v)) throw new Error('Expected an array');
 				s.rules = v as InferenceRule[];
 				await this.plugin.saveSettings(true);
 			});
 
 		new Setting(containerEl)
-			.setName('Khôi phục mặc định')
-			.setDesc('Đặt lại các cặp quan hệ và quy tắc suy ra. Không đụng tới note.')
-			.addButton((b) => b.setButtonText('Khôi phục').onClick(async () => {
+			.setName('Restore defaults')
+			.setDesc('Reset relation pairs and inference rules. Notes are not touched.')
+			.addButton((b) => b.setButtonText('Restore').onClick(async () => {
 				s.pairs = DEFAULT_PAIRS;
 				s.rules = DEFAULT_RULES;
 				await this.plugin.saveSettings(true);
@@ -129,7 +132,7 @@ function jsonSetting(el: HTMLElement, name: string, desc: string, value: unknown
 			try {
 				void save(JSON.parse(t.getValue())).catch((e: Error) => new Notice(`Relation Graph: ${e.message}`));
 			} catch (e) {
-				new Notice(`Relation Graph: JSON không hợp lệ (${(e as Error).message})`);
+				new Notice(`Relation Graph: invalid JSON (${(e as Error).message})`);
 			}
 		});
 	});

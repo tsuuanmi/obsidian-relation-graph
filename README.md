@@ -18,20 +18,20 @@ From these lines the plugin knows that Dad's `children` include Tan, GeneStory's
 ## Concepts
 
 - **Key = the target's role for this note.** `employer: "[[GeneStory]]"` in note A means GeneStory is A's employer.
-- **Pairs.** Each relation type is a pair `key ↔ inverse` with a Vietnamese label for each direction (`employer` "Nơi làm việc" ↔ `employees` "Nhân viên"). Symmetric pairs use the same key on both sides (`spouse`, `siblings`, `partner`).
+- **Pairs.** Each relation type is a pair `key ↔ inverse` with a label for each direction (`employer` "Employer" ↔ `employees` "Employee"). Symmetric pairs use the same key on both sides (`spouse`, `siblings`, `partner`).
 - **Write or compute.** A pair with `writeInverse: true` gets its inverse key written into the other note. With `false` (for hubs such as Apple or an organization) the inverse is only computed for display, so the hub's frontmatter stays short.
 - **Gender.** `father` / `mother` share the inverse `children`. When only `children` is written, the plugin picks `father` or `mother` from the parent's `gender: male | female`, or from what the child already declares, and falls back to `parents`.
-- **Inference.** Two-step rules such as `["owns", "ecosystem"] → "Dùng hệ sinh thái"` or `["siblings", "children"] → "Cháu"` are shown dashed and never written.
+- **Inference.** Two-step rules such as `["owns", "ecosystem"] → "Uses ecosystem"` or `["siblings", "children"] → "Niece/nephew"` are shown dashed and never written.
 
 Default pairs and rules live in `src/core/defaults.ts` and can be edited as JSON in the plugin settings.
 
 ## Features
 
-- **Panel** (`Mở panel quan hệ`): every relation of the active note, grouped by label, with inferred ones and missing inverses flagged.
-- **Graph** (ribbon icon or `Mở graph quan hệ của note hiện tại`): ego graph of the active note, depth 1 to 3, labels for both directions near the node they describe, group filters, collapse of more than N edges of one type into a `+N` node, free / circle / tree layouts. Click a node to recentre, double-click or Ctrl/Cmd-click to open it.
-- **Add relation** (`Thêm quan hệ cho note hiện tại…`): pick a relation type, then a note. Writes the key and, when allowed, the inverse.
-- **Check vault** (`Kiểm tra toàn vault`): preview of missing inverses, conflicts (a single-valued key with several links) and links to notes that do not exist, with a button to write the missing inverses.
-- **Auto-sync** (off by default): after a note changes (1 s debounce), add or remove the inverse in the other note. Writes only frontmatter through `processFrontMatter`, never overwrites a single-valued key, never creates notes, and skips the folders listed under "Không ghi vào các thư mục" (default `Archives/`, `Journals/`, `Resources/`).
+- **Panel** (`Open relations panel`): every relation of the active note, grouped by label, with inferred ones and missing inverses flagged.
+- **Graph** (ribbon icon or `Open relation graph for current note`): ego graph of the active note, depth 1 to 3, labels for both directions near the node they describe, two-way arrows, group filters, collapse of more than N edges of one type into a `+N` node, circle / force / tree layouts. Click a node to recentre, double-click or Ctrl/Cmd-click to open it.
+- **Add relation** (`Add relation to current note…`): pick a relation type, then a note. Writes the key and, when allowed, the inverse.
+- **Check vault** (`Check vault`): preview of missing inverses, conflicts (a single-valued key with several links) and links to notes that do not exist, with a button to write the missing inverses.
+- **Auto-sync** (off by default): after a note changes (1 s debounce), add or remove the inverse in the other note. Writes only frontmatter through `processFrontMatter`, never overwrites a single-valued key, never creates notes, and skips the folders listed under "Read-only folders" (default `Archives/`, `Journals/`, `Resources/`).
 
 ## Develop
 

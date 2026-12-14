@@ -23,7 +23,7 @@ export class RelationGraphView extends ItemView {
 	}
 
 	getViewType() { return GRAPH_VIEW; }
-	getDisplayText() { return this.center ? `Quan hệ: ${basename(this.center)}` : 'Relation graph'; }
+	getDisplayText() { return this.center ? `Relations: ${basename(this.center)}` : 'Relation graph'; }
 	getIcon() { return 'waypoints'; }
 
 	setCenter(path: string) {
@@ -82,17 +82,17 @@ export class RelationGraphView extends ItemView {
 		t.empty();
 		const s = this.plugin.settings;
 		const depth = t.createEl('select');
-		for (const d of [1, 2, 3]) depth.createEl('option', { text: `Độ sâu ${d}`, value: String(d) });
+		for (const d of [1, 2, 3]) depth.createEl('option', { text: `Depth ${d}`, value: String(d) });
 		depth.value = String(s.graphDepth);
 		depth.onchange = async () => { s.graphDepth = Number(depth.value); await this.plugin.saveSettings(); this.draw(); };
 
 		const layout = t.createEl('select');
-		for (const [v, n] of [['cose', 'Tự do'], ['concentric', 'Vòng tròn'], ['breadthfirst', 'Cây']]) layout.createEl('option', { text: n, value: v });
+		for (const [v, n] of [['concentric', 'Circle'], ['cose', 'Force'], ['breadthfirst', 'Tree']]) layout.createEl('option', { text: n, value: v });
 		layout.value = s.layout;
 		layout.onchange = async () => { s.layout = layout.value as typeof s.layout; await this.plugin.saveSettings(); this.draw(); };
 
-		this.check(t, 'Suy ra', s.showDerived, async (v) => { s.showDerived = v; await this.plugin.saveSettings(); this.draw(); });
-		this.check(t, 'Theo note đang mở', this.follow, (v) => { this.follow = v; });
+		this.check(t, 'Inferred', s.showDerived, async (v) => { s.showDerived = v; await this.plugin.saveSettings(); this.draw(); });
+		this.check(t, 'Follow active note', this.follow, (v) => { this.follow = v; });
 
 		const groups = new Set(this.plugin.settings.pairs.map((p) => p.group));
 		for (const g of groups) {
@@ -104,7 +104,7 @@ export class RelationGraphView extends ItemView {
 				this.draw();
 			};
 		}
-		t.createEl('button', { text: 'Sắp xếp lại' }).onclick = () => this.runLayout();
+		t.createEl('button', { text: 'Re-layout' }).onclick = () => this.runLayout();
 	}
 
 	private check(el: HTMLElement, label: string, value: boolean, onChange: (v: boolean) => void | Promise<void>) {
@@ -177,7 +177,7 @@ export class RelationGraphView extends ItemView {
 		this.cy = null;
 		this.canvasEl.empty();
 		if (!this.center) {
-			this.canvasEl.createEl('p', { text: 'Mở một note để xem graph quan hệ.', cls: 'relation-graph-muted' });
+			this.canvasEl.createEl('p', { text: 'Open a note to see its relation graph.', cls: 'relation-graph-muted' });
 			return;
 		}
 		(this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
@@ -217,8 +217,11 @@ export class RelationGraphView extends ItemView {
 					'target-text-offset': 60, 'source-text-offset': 60, 'font-size': 10, 'font-family': font,
 					'color': text, 'text-background-color': bg, 'text-background-opacity': 0.9, 'text-background-padding': '2px',
 					'text-rotation': 'autorotate',
+					'source-arrow-shape': 'triangle', 'target-arrow-shape': 'triangle', 'arrow-scale': 1.1,
+					'source-arrow-color': (e: cytoscape.EdgeSingular) => color(String(e.data('group'))),
+					'target-arrow-color': (e: cytoscape.EdgeSingular) => color(String(e.data('group'))),
 				} },
-				{ selector: 'edge[derived]', style: { 'line-style': 'dashed', 'source-label': '' } },
+				{ selector: 'edge[derived]', style: { 'line-style': 'dashed', 'source-label': '', 'source-arrow-shape': 'none' } },
 			],
 			layout: this.layout(),
 		});

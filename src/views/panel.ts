@@ -14,7 +14,7 @@ export class RelationPanelView extends ItemView {
 	}
 
 	getViewType() { return PANEL_VIEW; }
-	getDisplayText() { return 'Quan hệ'; }
+	getDisplayText() { return 'Relations'; }
 	getIcon() { return 'git-fork'; }
 
 	async onOpen() {
@@ -35,13 +35,13 @@ export class RelationPanelView extends ItemView {
 		el.addClass('relation-graph-panel');
 		const file = this.file;
 		if (!file) {
-			el.createEl('p', { text: 'Mở một note để xem quan hệ.', cls: 'relation-graph-muted' });
+			el.createEl('p', { text: 'Open a note to see its relations.', cls: 'relation-graph-muted' });
 			return;
 		}
 		const head = el.createDiv({ cls: 'relation-graph-panel-head' });
 		head.createEl('h4', { text: file.basename });
 		const actions = head.createDiv({ cls: 'relation-graph-actions' });
-		actions.createEl('button', { text: 'Thêm quan hệ' }).onclick = () => this.plugin.openAddRelation(file);
+		actions.createEl('button', { text: 'Add relation' }).onclick = () => this.plugin.openAddRelation(file);
 		actions.createEl('button', { text: 'Graph' }).onclick = () => void this.plugin.openGraph(file.path);
 
 		const g = this.plugin.index.graph;
@@ -50,17 +50,17 @@ export class RelationPanelView extends ItemView {
 		const direct = g.neighbours(file.path).filter(visible);
 		const derived = this.plugin.settings.showDerived ? g.infer(file.path, this.plugin.settings.rules).filter(visible) : [];
 		if (!direct.length && !derived.length) {
-			el.createEl('p', { text: 'Chưa có quan hệ có loại. Dùng "Thêm quan hệ" hoặc thêm key như employer, father vào frontmatter.', cls: 'relation-graph-muted' });
+			el.createEl('p', { text: 'No typed relations yet. Use "Add relation".', cls: 'relation-graph-muted' });
 			return;
 		}
 		const missing = new Set(g.missing().filter((m) => m.path === file.path || m.target === file.path).map((m) => m.edge.id));
 		this.section(el, direct, missing);
 		if (derived.length) {
-			el.createEl('h5', { text: 'Suy ra', cls: 'relation-graph-derived-title' });
+			el.createEl('h5', { text: 'Inferred', cls: 'relation-graph-derived-title' });
 			this.section(el, derived, new Set());
 		}
 		for (const c of g.conflicts().filter((c) => c.path === file.path)) {
-			el.createEl('p', { text: `Xung đột: ${c.key} có ${c.targets.length} giá trị`, cls: 'relation-graph-warning' });
+			el.createEl('p', { text: `Conflict: ${c.key} has ${c.targets.length} values`, cls: 'relation-graph-warning' });
 		}
 	}
 
@@ -81,9 +81,9 @@ export class RelationPanelView extends ItemView {
 					ev.preventDefault();
 					if (!isUnresolved(v.other)) void this.app.workspace.openLinkText(v.other, '', ev.ctrlKey || ev.metaKey);
 				};
-				if (v.derived && v.via) li.createSpan({ text: ` qua ${basename(v.via)}`, cls: 'relation-graph-muted' });
-				else if (v.backLabel) li.createSpan({ text: ` · mình là ${v.backLabel.toLowerCase()}`, cls: 'relation-graph-muted' });
-				if (missing.has(v.edgeId)) li.createSpan({ text: ' · thiếu chiều ngược', cls: 'relation-graph-warning' });
+				if (v.derived && v.via) li.createSpan({ text: ` via ${basename(v.via)}`, cls: 'relation-graph-muted' });
+				else if (v.backLabel) li.createSpan({ text: ` · this note is the ${v.backLabel.toLowerCase()}`, cls: 'relation-graph-muted' });
+				if (missing.has(v.edgeId)) li.createSpan({ text: ' · inverse missing', cls: 'relation-graph-warning' });
 			}
 		}
 	}

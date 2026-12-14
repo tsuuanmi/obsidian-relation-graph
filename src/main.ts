@@ -28,11 +28,11 @@ export default class RelationGraphPlugin extends Plugin {
 
 		this.addRibbonIcon('waypoints', 'Relation graph', () => void this.openGraph());
 
-		this.addCommand({ id: 'open-graph', name: 'Mở graph quan hệ của note hiện tại', callback: () => void this.openGraph() });
-		this.addCommand({ id: 'open-panel', name: 'Mở panel quan hệ', callback: () => void this.openPanel() });
+		this.addCommand({ id: 'open-graph', name: 'Open relation graph for current note', callback: () => void this.openGraph() });
+		this.addCommand({ id: 'open-panel', name: 'Open relations panel', callback: () => void this.openPanel() });
 		this.addCommand({
 			id: 'add-relation',
-			name: 'Thêm quan hệ cho note hiện tại…',
+			name: 'Add relation to current note…',
 			checkCallback: (checking) => {
 				const f = this.app.workspace.getActiveFile();
 				if (!f || f.extension !== 'md') return false;
@@ -42,10 +42,10 @@ export default class RelationGraphPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'check-vault',
-			name: 'Kiểm tra toàn vault (xem trước, chưa ghi)',
+			name: 'Check vault (preview, nothing is written)',
 			callback: () => new CheckModal(this.app, this.index.graph, (p) => this.index.canWrite(p), async () => {
 				const r = await this.index.syncAll();
-				new Notice(`Relation Graph: đã sửa ${r.changed} note${r.conflicts.length ? `, ${r.conflicts.length} xung đột không ghi đè` : ''}.`);
+				new Notice(`Relation Graph: updated ${r.changed} notes${r.conflicts.length ? `, ${r.conflicts.length} conflicts left as they are` : ''}.`);
 			}).open(),
 		});
 
@@ -56,7 +56,7 @@ export default class RelationGraphPlugin extends Plugin {
 		new KeyModal(this.app, this.index.ontology, (key) => {
 			new NoteModal(this.app, file.path, this.index.ontology.labelOf(key), (target) => {
 				void this.index.addRelation(file, key, target).then(() =>
-					new Notice(`Đã thêm: ${target.basename} là ${this.index.ontology.labelOf(key)} của ${file.basename}`));
+					new Notice(`Added: ${target.basename} is ${file.basename}'s ${this.index.ontology.labelOf(key).toLowerCase()}`));
 			}).open();
 		}).open();
 	}
@@ -83,7 +83,15 @@ export default class RelationGraphPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData()) as Partial<RelationGraphSettings>);
+		const saved = ((await this.loadData()) ?? {}) as Partial<RelationGraphSettings>;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+		if ((saved.version ?? 1) < DEFAULT_SETTINGS.version) {
+			// v1 shipped Vietnamese labels; take the new defaults.
+			this.settings.pairs = DEFAULT_SETTINGS.pairs;
+			this.settings.rules = DEFAULT_SETTINGS.rules;
+			this.settings.version = DEFAULT_SETTINGS.version;
+			await this.saveData(this.settings);
+		}
 	}
 
 	/** `reindex`: the ontology or display options changed. */

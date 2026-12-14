@@ -25,8 +25,8 @@ describe('ontology', () => {
 
 	it('shows each side with its own label', () => {
 		const g = graph([e('Tan.md', 'employer', 'GeneStory.md')]);
-		expect(g.neighbours('Tan.md')[0]).toMatchObject({ other: 'GeneStory.md', label: 'Nơi làm việc', backLabel: 'Nhân viên' });
-		expect(g.neighbours('GeneStory.md')[0]).toMatchObject({ other: 'Tan.md', key: 'employees', label: 'Nhân viên' });
+		expect(g.neighbours('Tan.md')[0]).toMatchObject({ other: 'GeneStory.md', label: 'Employer', backLabel: 'Employee' });
+		expect(g.neighbours('GeneStory.md')[0]).toMatchObject({ other: 'Tan.md', key: 'employees', label: 'Employee' });
 	});
 
 	it('picks father or mother for children from gender', () => {
@@ -77,12 +77,12 @@ describe('inference', () => {
 			{ 'Dad.md': 'male', 'Quang.md': 'male' },
 		);
 		const d = g.infer('Tan.md', DEFAULT_RULES).map((v) => `${v.other}:${v.label}`).sort();
-		expect(d).toEqual(['Khang.md:Cháu', 'Nga.md:Anh/chị/em dâu, rể']);
+		expect(d).toEqual(['Khang.md:Niece/nephew', 'Nga.md:Sibling-in-law']);
 	});
 
 	it('derives ecosystem use from owned items', () => {
 		const g = graph([e('Tan.md', 'owns', 'Phone.md'), e('Phone.md', 'ecosystem', 'Apple.md')]);
-		expect(g.infer('Tan.md', DEFAULT_RULES)).toEqual([expect.objectContaining({ other: 'Apple.md', label: 'Dùng hệ sinh thái', via: 'Phone.md' })]);
+		expect(g.infer('Tan.md', DEFAULT_RULES)).toEqual([expect.objectContaining({ other: 'Apple.md', label: 'Uses ecosystem', via: 'Phone.md' })]);
 	});
 });
 

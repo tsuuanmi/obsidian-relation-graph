@@ -135,7 +135,7 @@ export class RelationIndex extends Events {
 			});
 			changed++;
 		}
-		if (conflicts.length) new Notice(`Relation Graph: ${conflicts.length} xung đột, không ghi đè. Xem lệnh "Kiểm tra toàn vault".`);
+		if (conflicts.length) new Notice(`Relation Graph: ${conflicts.length} conflicts were not overwritten. See "Check vault".`);
 		return { changed, skipped, conflicts };
 	}
 
@@ -154,7 +154,7 @@ export class RelationIndex extends Events {
 		const look = makeLookup(this.raw, this.genders);
 		const inverse = diffInverse(this.ontology, look, source.path, [], [{ source: source.path, key, target: target.path }]);
 		if (inverse.length) await this.apply(inverse);
-		if (!writable) new Notice(`Relation Graph: ${source.path} nằm trong thư mục không ghi, chỉ ghi được chiều ngược.`);
+		if (!writable) new Notice(`Relation Graph: ${source.path} is in a read-only folder; only the inverse was written.`);
 	}
 
 	/** Write every missing inverse in the vault. */
